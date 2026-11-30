@@ -201,7 +201,7 @@ int chipvpn_main(int argc, char const *argv[], int fd) {
 
 	setbuf(stdout, 0);
 
-	chipvpn_t vpn;
+	chipvpn_t vpn = {0};
 
 	if(!chipvpn_init(&vpn, fd)) {
 		LOG_ERR("unable to create initialise chipvpn\n");
