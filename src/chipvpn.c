@@ -79,17 +79,11 @@ void chipvpn_isset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset) {
 	chipvpn_ipc_postselect(&vpn->ipc,       rdset, wdset);
 }
 
-void chipvpn_service(chipvpn_t *vpn) {
-	/* update cached tick to the current time */
-	chipvpn_update_tick();
-	/* peer lifecycle service */
-	chipvpn_device_peer_service(&vpn->device, &vpn->udp);
-
-	/* buffer for packet processing */
-	uint8_t buffer[QUEUE_ENTRY_SIZE];
-
+static void chipvpn_service_ipc(chipvpn_t *vpn) {
 	/* ipc */
 	while(chipvpn_queue_pop_acquire(&vpn->ipc.rx_queue) && chipvpn_queue_push_acquire(&vpn->ipc.tx_queue)) {
+		uint8_t buffer[QUEUE_ENTRY_SIZE];
+
 		size_t x = chipvpn_queue_pop(&vpn->ipc.rx_queue, buffer, sizeof(buffer) - 1, NULL);
 		buffer[x] = '\0';
 
@@ -97,82 +91,12 @@ void chipvpn_service(chipvpn_t *vpn) {
 
 		chipvpn_queue_push(&vpn->ipc.tx_queue, "OK\n", 3, NULL);
 	}
+}
 
-	/* tunnel => socket */
-	while(chipvpn_queue_pop_acquire(&vpn->device.rx_queue) && chipvpn_queue_push_acquire(&vpn->udp.tx_queue)) {
-		size_t r = chipvpn_queue_pop(&vpn->device.rx_queue, buffer, sizeof(buffer), NULL);
-		if(r == 0) {
-			continue;
-		}
-
-		/* cast packet into chipvpn_address_t based on ipv4 or ipv6 */
-		chipvpn_address_t src = {0};
-		chipvpn_address_t dst = {0};
-		if(!chipvpn_packet_parse_ip(buffer, r, &src, &dst)) {
-			continue;
-		}
-
-		/* lookup peer by the packet destination address (authentication) */
-		chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_ip(&vpn->device, &dst);
-		if(!peer || !SESSION_ACTIVE(&peer->session)) {
-			continue;
-		}
-
-		/* if the packet source address is part of peer's outbound firewall (authorisation) */
-		if(!chipvpn_firewall_match(&peer->firewall_outbound, &src)) {
-			continue;
-		}
-
-		/* pad packet to multiple of 16, capped at size of MTU */
-		size_t padded = chipvpn_packet_pad_ip(buffer, r, vpn->device.mtu);
-		if(padded == 0) {
-			continue;
-		}
-
-		peer->session.counter++;
-
-		chipvpn_packet_data_t header = {
-			.type    = CHIPVPN_PACKET_DATA,
-			.session = htole32(peer->session.outbound.id),
-			.counter = htole64(peer->session.counter)
-		};
-
-		/* attempt to encrypt packet */
-		uint8_t mac[POLY1305_MAC_SIZE];
-
-		bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-			peer->session.outbound.key, 
-			buffer, 
-			padded, 
-			peer->session.counter, 
-			NULL, 
-			0,
-			mac
-		);
-
-		if(!success) {
-			continue;
-		}
-
-		/* remote peer owe us a keepalive or a packet */
-		PEER_ACK_ARM(peer, PEER_ACK_OWE_TX);
-
-		/* any outbound packet is considered sending a keepalive packet */
-		peer->last_transmission = chipvpn_get_tick();
-
-		peer->tx += r;
-
-		chipvpn_queue_vector_t vector[] = {
-			{ .data = &header, .size = sizeof(header) }, 
-			{ .data = buffer, .size = padded },
-			{ .data = mac, .size = sizeof(mac) }
-		};
-
-		chipvpn_queue_push_vector(&vpn->udp.tx_queue, vector, 3, &peer->address);
-	}
-
+static void chipvpn_service_inbound(chipvpn_t *vpn) {
 	/* socket => tunnel */
 	while(chipvpn_queue_pop_acquire(&vpn->udp.rx_queue) && chipvpn_queue_push_acquire(&vpn->device.tx_queue)) {
+		uint8_t buffer[QUEUE_ENTRY_SIZE];
 		chipvpn_address_t address;
 
 		size_t r = chipvpn_queue_pop(&vpn->udp.rx_queue, buffer, sizeof(buffer), &address);
@@ -311,6 +235,96 @@ void chipvpn_service(chipvpn_t *vpn) {
 			break;
 		}
 	}
+}
+
+static void chipvpn_service_outbound(chipvpn_t *vpn) {
+	/* tunnel => socket */
+	while(chipvpn_queue_pop_acquire(&vpn->device.rx_queue) && chipvpn_queue_push_acquire(&vpn->udp.tx_queue)) {
+		uint8_t buffer[QUEUE_ENTRY_SIZE];
+
+		size_t r = chipvpn_queue_pop(&vpn->device.rx_queue, buffer, sizeof(buffer), NULL);
+		if(r == 0) {
+			continue;
+		}
+
+		/* cast packet into chipvpn_address_t based on ipv4 or ipv6 */
+		chipvpn_address_t src = {0};
+		chipvpn_address_t dst = {0};
+		if(!chipvpn_packet_parse_ip(buffer, r, &src, &dst)) {
+			continue;
+		}
+
+		/* lookup peer by the packet destination address (authentication) */
+		chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_ip(&vpn->device, &dst);
+		if(!peer || !SESSION_ACTIVE(&peer->session)) {
+			continue;
+		}
+
+		/* if the packet source address is part of peer's outbound firewall (authorisation) */
+		if(!chipvpn_firewall_match(&peer->firewall_outbound, &src)) {
+			continue;
+		}
+
+		/* pad packet to multiple of 16, capped at size of MTU */
+		size_t padded = chipvpn_packet_pad_ip(buffer, r, vpn->device.mtu);
+		if(padded == 0) {
+			continue;
+		}
+
+		peer->session.counter++;
+
+		chipvpn_packet_data_t header = {
+			.type    = CHIPVPN_PACKET_DATA,
+			.session = htole32(peer->session.outbound.id),
+			.counter = htole64(peer->session.counter)
+		};
+
+		/* attempt to encrypt packet */
+		uint8_t mac[POLY1305_MAC_SIZE];
+
+		bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
+			peer->session.outbound.key, 
+			buffer, 
+			padded, 
+			peer->session.counter, 
+			NULL, 
+			0,
+			mac
+		);
+
+		if(!success) {
+			continue;
+		}
+
+		/* remote peer owe us a keepalive or a packet */
+		PEER_ACK_ARM(peer, PEER_ACK_OWE_TX);
+
+		/* any outbound packet is considered sending a keepalive packet */
+		peer->last_transmission = chipvpn_get_tick();
+
+		peer->tx += r;
+
+		chipvpn_queue_vector_t vector[] = {
+			{ .data = &header, .size = sizeof(header) }, 
+			{ .data = buffer, .size = padded },
+			{ .data = mac, .size = sizeof(mac) }
+		};
+
+		chipvpn_queue_push_vector(&vpn->udp.tx_queue, vector, 3, &peer->address);
+	}
+}
+
+void chipvpn_service(chipvpn_t *vpn) {
+	/* update cached tick to the current time */
+	chipvpn_update_tick();
+	/* peer lifecycle service */
+	chipvpn_device_peer_service(&vpn->device, &vpn->udp);
+	/* chipvpn ipc service */
+	chipvpn_service_ipc(vpn);
+	/* chipvpn inbound service */
+	chipvpn_service_inbound(vpn);
+	/* chipvpn outbound service */
+	chipvpn_service_outbound(vpn);
 }
 
 void chipvpn_cleanup(chipvpn_t *vpn) {
