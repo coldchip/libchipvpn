@@ -151,7 +151,6 @@ void blake2s_hmac(uint8_t *digest, const uint8_t *key, size_t key_len, const uin
 	uint8_t k_opad[BLAKE2S_BLOCK_SIZE];
 
 	uint8_t tk[BLAKE2S_HASH_SIZE];
-	int i;
 	if(key_len > BLAKE2S_BLOCK_SIZE) {
 		blake2s_ctx tctx;
 		blake2s_init(&tctx, BLAKE2S_HASH_SIZE, NULL, 0);
@@ -166,7 +165,7 @@ void blake2s_hmac(uint8_t *digest, const uint8_t *key, size_t key_len, const uin
 	memcpy(k_ipad, key, key_len);
 	memcpy(k_opad, key, key_len);
 
-	for(i=0; i < BLAKE2S_BLOCK_SIZE; i++) {
+	for(size_t i = 0; i < BLAKE2S_BLOCK_SIZE; i++) {
 		k_ipad[i] ^= 0x36;
 		k_opad[i] ^= 0x5c;
 	}

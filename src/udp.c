@@ -196,14 +196,14 @@ void chipvpn_udp_postselect(chipvpn_udp_t *udp, fd_set *rdset, fd_set *wdset) {
 	if(FD_ISSET(udp->fd, rdset)) {
 		chipvpn_queue_entry_t *entry = chipvpn_queue_push_acquire(&udp->rx_queue);
 		if(entry && chipvpn_udp_raw_read(udp, entry)) {
-			chipvpn_queue_push_commit(&udp->rx_queue, entry);
+			chipvpn_queue_push_commit(&udp->rx_queue);
 		}
 	}
 
 	if(FD_ISSET(udp->fd, wdset)) {
 		chipvpn_queue_entry_t *entry = chipvpn_queue_pop_acquire(&udp->tx_queue);
 		if(entry && chipvpn_udp_raw_write(udp, entry)) {
-			chipvpn_queue_pop_commit(&udp->tx_queue, entry);
+			chipvpn_queue_pop_commit(&udp->tx_queue);
 		}
 	}
 }

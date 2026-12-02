@@ -221,7 +221,7 @@ bool chipvpn_peer_set_endpoint(chipvpn_peer_t *peer, const char *address, uint16
 	return true;
 }
 
-bool chipvpn_peer_set_public_key(chipvpn_peer_t *peer, chipvpn_device_t *device, const char *key) {
+bool chipvpn_peer_set_public_key(chipvpn_peer_t *peer, const char *key) {
 	if(strlen(key) != 44) {
 		return false;
 	}

@@ -35,12 +35,12 @@ chipvpn_queue_entry_t *chipvpn_queue_pop_acquire(chipvpn_queue_t *queue) {
 	return &queue->pool[queue->head];
 }
 
-void chipvpn_queue_push_commit(chipvpn_queue_t *queue, chipvpn_queue_entry_t *entry) {
+void chipvpn_queue_push_commit(chipvpn_queue_t *queue) {
 	queue->tail = (queue->tail + 1) & (queue->total_size - 1);
 	queue->size++;
 }
 
-void chipvpn_queue_pop_commit(chipvpn_queue_t *queue, chipvpn_queue_entry_t *entry) {
+void chipvpn_queue_pop_commit(chipvpn_queue_t *queue) {
 	queue->head = (queue->head + 1) & (queue->total_size - 1);
 	queue->size--;
 }
@@ -82,7 +82,7 @@ size_t chipvpn_queue_push_vector(chipvpn_queue_t *queue, chipvpn_queue_vector_t 
 
 	entry->size = (uint16_t)w;
 
-	chipvpn_queue_push_commit(queue, entry);
+	chipvpn_queue_push_commit(queue);
 
 	return w;
 }
@@ -106,7 +106,7 @@ size_t chipvpn_queue_pop_vector(chipvpn_queue_t *queue, chipvpn_queue_vector_t *
 
 	entry->size = 0;
 
-	chipvpn_queue_pop_commit(queue, entry);
+	chipvpn_queue_pop_commit(queue);
 
 	return r;
 }

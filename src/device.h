@@ -31,7 +31,7 @@ typedef struct chipvpn_peer_session chipvpn_peer_session_t;
 typedef struct {
 	chipvpn_list_node_t node;
 	int fd;
-	char dev[IF_NAMESIZE + 1];
+	char dev[IF_NAMESIZE];
 	int mtu;
 	
 	chipvpn_list_t peers;

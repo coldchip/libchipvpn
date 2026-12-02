@@ -32,7 +32,8 @@ bool chipvpn_device_init(chipvpn_device_t *device) {
 		return false;
 	}
 
-	strncpy(device->dev, ifr.ifr_name, IFNAMSIZ);
+	memset(device->dev, 0, sizeof(device->dev));
+	memcpy(device->dev, ifr.ifr_name, IFNAMSIZ - 1);
 
 	if(!chipvpn_device_set_mtu(device, 1420)) {
 		close(fd);
@@ -211,8 +212,8 @@ bool chipvpn_device_set_name(chipvpn_device_t *device, const char *name) {
 
 	struct ifreq ifr = {0};
 
-	strncpy(ifr.ifr_name, device->dev, IFNAMSIZ);
-	strncpy(ifr.ifr_newname, name, IFNAMSIZ);
+	memcpy(ifr.ifr_name, device->dev, IFNAMSIZ - 1);
+	memcpy(ifr.ifr_newname, name, len);
 
 	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if(fd < 0) {
@@ -227,7 +228,8 @@ bool chipvpn_device_set_name(chipvpn_device_t *device, const char *name) {
 		return false;
 	}
 
-	strncpy(device->dev, name, IFNAMSIZ);
+	memset(device->dev, 0, sizeof(device->dev));
+	memcpy(device->dev, name, len);
 	return true;
 }
 
@@ -254,7 +256,7 @@ bool chipvpn_device_set_address(chipvpn_device_t *device, chipvpn_address_t *net
 	}
 
 	struct ifreq ifr = {0};
-	strncpy(ifr.ifr_name, device->dev, IFNAMSIZ);
+	memcpy(ifr.ifr_name, device->dev, IFNAMSIZ - 1);
 
 	int fd = socket(domain, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if(fd < 0) {
@@ -296,7 +298,7 @@ bool chipvpn_device_set_mtu(chipvpn_device_t *device, int mtu) {
 	}
 
 	struct ifreq ifr = {0};
-	strncpy(ifr.ifr_name, device->dev, IFNAMSIZ);
+	memcpy(ifr.ifr_name, device->dev, IFNAMSIZ - 1);
 	ifr.ifr_mtu = mtu;
 
 	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -317,7 +319,7 @@ bool chipvpn_device_set_mtu(chipvpn_device_t *device, int mtu) {
 
 bool chipvpn_device_set_txqueuelen(chipvpn_device_t *device, int qlen) {
 	struct ifreq ifr = {0};
-	strncpy(ifr.ifr_name, device->dev, IFNAMSIZ);
+	memcpy(ifr.ifr_name, device->dev, IFNAMSIZ - 1);
 	ifr.ifr_qlen = qlen;
 
 	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -333,7 +335,7 @@ bool chipvpn_device_set_txqueuelen(chipvpn_device_t *device, int qlen) {
 
 bool chipvpn_device_toggle(chipvpn_device_t *device, bool enable) {
 	struct ifreq ifr = {0};
-	strncpy(ifr.ifr_name, device->dev, IFNAMSIZ);
+	memcpy(ifr.ifr_name, device->dev, IFNAMSIZ - 1);
 
 	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if(fd < 0) {
@@ -444,14 +446,14 @@ void chipvpn_device_postselect(chipvpn_device_t *device, fd_set *rdset, fd_set *
 	if(FD_ISSET(device->fd, rdset)) {
 		chipvpn_queue_entry_t *entry = chipvpn_queue_push_acquire(&device->rx_queue);
 		if(entry && chipvpn_device_raw_read(device, entry)) {
-			chipvpn_queue_push_commit(&device->rx_queue, entry);
+			chipvpn_queue_push_commit(&device->rx_queue);
 		}
 	}
 
 	if(FD_ISSET(device->fd, wdset)) {
 		chipvpn_queue_entry_t *entry = chipvpn_queue_pop_acquire(&device->tx_queue);
 		if(entry && chipvpn_device_raw_write(device, entry)) {
-			chipvpn_queue_pop_commit(&device->tx_queue, entry);
+			chipvpn_queue_pop_commit(&device->tx_queue);
 		}
 	}
 }

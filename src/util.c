@@ -47,20 +47,24 @@ char *chipvpn_read_file(const char *file) {
 }
 
 char *chipvpn_sgets(char *buf, int n, const char **str) {
-	const char *s = *str;
+	if(n <= 1) {
+		return NULL;
+	}
+
+	const char *s  = *str;
 	const char *lf = strchr(s, '\n');
-	int len = (lf == NULL) ? strlen(s) : (lf - s) + 1;
+	size_t len = (lf == NULL) ? strlen(s) : (size_t)(lf - s) + 1U;
 
 	if(len == 0) {
 		return NULL;
 	}
 
-	if(len > n - 1) {
-		len = n - 1;
+	if(len > (size_t)(n - 1)) {
+		len = (size_t)(n - 1);
 	}
 
 	memcpy(buf, s, len);
-	buf[len] = 0;
+	buf[len] = '\0';
 	*str += len;
 	return buf;
 }

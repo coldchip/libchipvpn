@@ -99,7 +99,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 			entry->address = payload.address;
 			entry->size    = sizeof(payload.packet);
 			memcpy(entry->buffer, &payload.packet, sizeof(payload.packet));
-			chipvpn_queue_push_commit(&vpn->udp.rx_queue, entry);
+			chipvpn_queue_push_commit(&vpn->udp.rx_queue);
 			continue;
 		}
 
@@ -361,7 +361,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 					return;
 				}
 
-				if(!chipvpn_peer_set_public_key(peer, &vpn->device, key_b64)) {
+				if(!chipvpn_peer_set_public_key(peer, key_b64)) {
 					LOG_FATAL("invalid peer public key [%s]", key_b64);
 					return;
 				}

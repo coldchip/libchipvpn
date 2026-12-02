@@ -7,14 +7,14 @@
 #include "chacha20poly1305.h"
 #include "peer.h"
 
-static const uint8_t protocol[37]   = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
-static const uint8_t identifier[34] = "WireGuard v1 zx2c4 Jason@zx2c4.com";
-
 void chipvpn_noise_init(uint8_t *chain_key, uint8_t *hash_key, const uint8_t *peer_pub) {
-	blake2s(chain_key, BLAKE2S_HASH_SIZE, NULL, 0, protocol, sizeof(protocol));
+	static const char protocol[]   = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
+	static const char identifier[] = "WireGuard v1 zx2c4 Jason@zx2c4.com";
+
+	blake2s(chain_key, BLAKE2S_HASH_SIZE, NULL, 0, protocol, sizeof(protocol) - 1);
 	memcpy(hash_key, chain_key, BLAKE2S_HASH_SIZE);
 
-	chipvpn_blake2s_concat(hash_key, identifier, sizeof(identifier));
+	chipvpn_blake2s_concat(hash_key, (const uint8_t*)identifier, sizeof(identifier) - 1);
 	chipvpn_blake2s_concat(hash_key, peer_pub, CURVE25519_KEY_SIZE);
 }
 
@@ -32,12 +32,13 @@ bool chipvpn_noise_generate_keypair(uint8_t *public_key, uint8_t *private_key) {
 }
 
 void chipvpn_noise_compute_macs(const void *packet, size_t size, uint8_t *mac1, uint8_t *mac2, const uint8_t *peer_pub) {
-	static const uint8_t label[8] = "mac1----";
+	static const char label[] = "mac1----";
+
 	uint8_t mac1_key[BLAKE2S_HASH_SIZE];
 	blake2s_ctx ctx;
 
 	blake2s_init(&ctx, sizeof(mac1_key), NULL, 0);
-	blake2s_update(&ctx, label, sizeof(label));
+	blake2s_update(&ctx, label, sizeof(label) - 1);
 	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
 	blake2s_final(&ctx, mac1_key);
 
@@ -49,6 +50,8 @@ void chipvpn_noise_compute_macs(const void *packet, size_t size, uint8_t *mac1, 
 }
 
 bool chipvpn_noise_verify_macs(const void *packet, size_t size, const uint8_t *mac1, const uint8_t *mac2, const uint8_t *peer_pub) {
+	(void)mac2;
+
 	uint8_t computed_mac1[POLY1305_MAC_SIZE];
 
 	/* TODO: implement mac2 for cookie packet */

@@ -29,8 +29,8 @@ bool                    chipvpn_queue_init(chipvpn_queue_t *queue, size_t queue_
 chipvpn_queue_entry_t  *chipvpn_queue_push_acquire(chipvpn_queue_t *queue);
 chipvpn_queue_entry_t  *chipvpn_queue_pop_acquire(chipvpn_queue_t *queue);
 
-void                    chipvpn_queue_push_commit(chipvpn_queue_t *queue, chipvpn_queue_entry_t *entry);
-void                    chipvpn_queue_pop_commit(chipvpn_queue_t *queue, chipvpn_queue_entry_t *entry);
+void                    chipvpn_queue_push_commit(chipvpn_queue_t *queue);
+void                    chipvpn_queue_pop_commit(chipvpn_queue_t *queue);
 
 size_t                  chipvpn_queue_push(chipvpn_queue_t *queue, void *data, size_t size, chipvpn_address_t *address);
 size_t                  chipvpn_queue_pop(chipvpn_queue_t *queue, void *data, size_t size, chipvpn_address_t *address);

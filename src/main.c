@@ -190,7 +190,7 @@ int chipvpn_auth_main(int argc, char const *argv[], int fd) {
 	return 0;
 }
 
-int chipvpn_main(int argc, char const *argv[], int fd) {
+int chipvpn_main(int fd) {
 	srand((unsigned int)time(NULL)); 
 
 	signal(SIGINT, terminate);
@@ -267,7 +267,7 @@ int main(int argc, char const *argv[]) {
 	} else {
 		close(auth_fd);
 		
-		int ret = chipvpn_main(argc, argv, vpn_fd);
+		int ret = chipvpn_main(vpn_fd);
 
 		kill(p, SIGTERM);
 		waitpid(p, NULL, 0);
