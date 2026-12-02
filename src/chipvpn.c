@@ -115,11 +115,14 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 
 				chipvpn_peer_t *peer = NULL;
 				uint8_t static_public[CURVE25519_KEY_SIZE];
+				bool under_load = chipvpn_device_under_load(&vpn->device, &vpn->udp);
 
 				/* process auth packet */
-				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, static_public);
+				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, &address, under_load, static_public);
 				if(status != CHIPVPN_NOISE_OK) {
-					if(status == CHIPVPN_NOISE_ERR_LOOKUP) {
+					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, &address, le32toh(packet->sender_index), packet->mac1);
+					} else if(status == CHIPVPN_NOISE_ERR_LOOKUP) {
 						chipvpn_ipc_send_auth(&vpn->ipc, static_public, &address, packet);
 					}
 					continue;
@@ -136,14 +139,38 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_packet_auth_reply_t *packet = (chipvpn_packet_auth_reply_t*)buffer;
 
 				chipvpn_peer_t *peer = NULL;
+				bool under_load = chipvpn_device_under_load(&vpn->device, &vpn->udp);
 
 				/* process auth reply packet */
-				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet);
+				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet, &address, under_load);
 				if(status != CHIPVPN_NOISE_OK) {
+					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, &address, le32toh(packet->sender_index), packet->mac1);
+					}
 					continue;
 				}
 				
 				chipvpn_peer_recv_auth_reply(peer, &vpn->udp, &address);
+			}
+			break;
+			case CHIPVPN_PACKET_COOKIE: {
+				if(r != sizeof(chipvpn_packet_cookie_t)) {
+					continue;
+				}
+
+				chipvpn_packet_cookie_t *packet = (chipvpn_packet_cookie_t*)buffer;
+
+				chipvpn_peer_t *peer = NULL;
+				uint8_t cookie[CHIPVPN_COOKIE_SIZE];
+
+				/* process cookie reply packet */
+				int status = chipvpn_noise_consume_cookie(&vpn->device, &peer, packet, cookie);
+				if(status != CHIPVPN_NOISE_OK) {
+					continue;
+				}
+
+				chipvpn_peer_recv_cookie(peer, cookie);
+				chipvpn_secure_zero(cookie, sizeof(cookie));
 			}
 			break;
 			case CHIPVPN_PACKET_DATA: {

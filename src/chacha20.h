@@ -10,8 +10,9 @@ extern "C" {
 #include <stdint.h>
 #include <string.h>
 
-#define CHACHA20_KEY_SIZE   32U
-#define CHACHA20_NONCE_SIZE 12U
+#define CHACHA20_KEY_SIZE    32U
+#define CHACHA20_NONCE_SIZE  12U
+#define XCHACHA20_NONCE_SIZE 24U
 
 #define U8V(v) ((uint8_t)(v) & (0xFF))
 #define U16V(v) ((uint16_t)(v) & (0xFFFF))
@@ -51,6 +52,7 @@ typedef struct {
 	size_t position;
 } chacha20_t;
 
+void       hchacha20(uint8_t *subkey, const uint8_t *key, const uint8_t *nonce);
 void       chacha20_init(chacha20_t *ctx, const uint8_t *key, const uint8_t *nonce);
 void       chacha20_set_counter(chacha20_t *ctx, uint32_t counter);
 void       chacha20_xcrypt_block(chacha20_t *ctx);

@@ -21,12 +21,15 @@ extern "C"
 #include "util.h"
 
 /* timers (wireguard compliant) */
-#define CHIPVPN_REKEY_AFTER_TIME     120000ULL
-#define CHIPVPN_REJECT_AFTER_TIME    180000ULL
-#define CHIPVPN_KEEPALIVE_TIMEOUT    10000ULL
-#define CHIPVPN_REKEY_TIMEOUT        5000ULL
-#define CHIPVPN_PERSISTENT_KEEPALIVE 20000ULL
-#define CHIPVPN_EPHEMERAL_EXPIRY     60000ULL
+#define CHIPVPN_REKEY_AFTER_TIME      120000ULL
+#define CHIPVPN_REJECT_AFTER_TIME     180000ULL
+#define CHIPVPN_KEEPALIVE_TIMEOUT     10000ULL
+#define CHIPVPN_REKEY_TIMEOUT         5000ULL
+#define CHIPVPN_PERSISTENT_KEEPALIVE  20000ULL
+#define CHIPVPN_EPHEMERAL_EXPIRY      60000ULL
+#define CHIPVPN_COOKIE_SECRET_MAX_AGE 120000ULL
+#define CHIPVPN_COOKIE_LOAD_THRESHOLD 32U
+#define CHIPVPN_COOKIE_LOAD_HOLD      1000ULL
 
 /* session timer logic */
 #define SESSION_NEXT_STALE(session)    ((session)->last_created + CHIPVPN_REKEY_AFTER_TIME)
@@ -40,6 +43,12 @@ extern "C"
 #define SESSION_FRESH(session) ( \
 	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
 	LT(chipvpn_get_tick(), SESSION_NEXT_STALE(session)) \
+)
+
+#define PEER_COOKIE_ACTIVE(peer) ( \
+	(peer)->cookie.valid && \
+	GTEQ(chipvpn_get_tick(), (peer)->cookie.birthdate) && \
+	LT(chipvpn_get_tick(), (peer)->cookie.birthdate + CHIPVPN_COOKIE_SECRET_MAX_AGE) \
 )
 
 /* peer timer logic */
@@ -158,6 +167,15 @@ typedef struct chipvpn_peer {
 		uint8_t hash_key[BLAKE2S_HASH_SIZE];
 	} handshake;
 
+	/* cookie */
+	struct {
+		uint8_t  value[CHIPVPN_COOKIE_SIZE];
+		uint64_t birthdate;
+		bool     valid;
+		uint8_t  last_mac1[POLY1305_MAC_SIZE];
+		bool     has_mac1;
+	} cookie;
+
 	/* sessions */
 	chipvpn_peer_session_t prev_session;
 	chipvpn_peer_session_t session;
@@ -205,6 +223,7 @@ bool                    chipvpn_peer_send_connect(chipvpn_peer_t *peer, chipvpn_
 bool                    chipvpn_peer_recv_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address);
 bool                    chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address);
 bool                    chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp,  chipvpn_address_t *address);
+void                    chipvpn_peer_recv_cookie(chipvpn_peer_t *peer, const uint8_t *cookie);
 
 bool                    chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *socket);
 void                    chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer);

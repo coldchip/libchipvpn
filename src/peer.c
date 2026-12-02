@@ -98,6 +98,7 @@ bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chip
 	/* authenticated */
 	/* derive session and update peer state */
 	chipvpn_noise_begin_session(peer, true);
+	peer->cookie.has_mac1 = false;
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
@@ -109,6 +110,15 @@ bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chip
 	LOG_INFO("%p says: peer connected from [%s:%u]\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 
 	return true;
+}
+
+void chipvpn_peer_recv_cookie(chipvpn_peer_t *peer, const uint8_t *cookie) {
+	memcpy(peer->cookie.value, cookie, sizeof(peer->cookie.value));
+	peer->cookie.birthdate = chipvpn_get_tick();
+	peer->cookie.valid     = true;
+	peer->cookie.has_mac1  = false;
+
+	LOG_INFO("%p says: received cookie reply\n", peer);
 }
 
 bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
@@ -171,6 +181,12 @@ bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address
 }
 
 void chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer) {
+	if(peer->cookie.valid && !PEER_COOKIE_ACTIVE(peer)) {
+		chipvpn_secure_zero(peer->cookie.value, sizeof(peer->cookie.value));
+		peer->cookie.birthdate = 0ULL;
+		peer->cookie.valid     = false;
+	}
+
 	if(peer->prev_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->prev_session)) {
 		LOG_INFO("%p says: clearing expired prev session\n", peer);
 		chipvpn_secure_zero(&peer->prev_session, sizeof(peer->prev_session));

@@ -14,6 +14,7 @@ extern "C"
 #include "list.h"
 #include "udp.h"
 #include "curve25519.h"
+#include "blake2s.h"
 #include <netinet/in.h>
 #include <net/if.h>
 #include "queue.h"
@@ -39,6 +40,14 @@ typedef struct {
 	uint8_t static_public[CURVE25519_KEY_SIZE];
 	uint8_t static_private[CURVE25519_KEY_SIZE];
 
+	struct {
+		uint8_t  secret[BLAKE2S_HASH_SIZE];
+		uint64_t secret_birthdate;
+		uint64_t window_start;
+		uint64_t last_under_load;
+		uint32_t handshake_count;
+	} cookie;
+
 	chipvpn_queue_t tx_queue;
 	chipvpn_queue_t rx_queue;
 
@@ -54,6 +63,9 @@ chipvpn_peer_t         *chipvpn_device_lookup_peer_by_pubkey(chipvpn_device_t *d
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_ip(chipvpn_device_t *device, chipvpn_address_t *address);
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_handshake(chipvpn_device_t *device, uint32_t session_id);
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, chipvpn_peer_session_t **session, uint32_t session_id);
+
+bool                    chipvpn_device_under_load(chipvpn_device_t *device, chipvpn_udp_t *udp);
+bool                    chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, const chipvpn_address_t *address, uint32_t sender_index, const uint8_t *mac1);
 
 void                    chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp);
 

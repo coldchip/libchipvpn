@@ -1,5 +1,6 @@
 #include "device.h"
 #include "peer.h"
+#include "noise.h"
 #include <stdint.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -43,6 +44,7 @@ bool chipvpn_device_init(chipvpn_device_t *device) {
 	device->fd       = fd;
 	device->postup   = NULL;
 	device->postdown = NULL;
+	chipvpn_secure_zero(&device->cookie, sizeof(device->cookie));
 	chipvpn_list_clear(&device->peers);
 
 	if(!chipvpn_queue_init(&device->tx_queue, 4)) {
@@ -154,6 +156,44 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	}
 
 	return NULL;
+}
+
+bool chipvpn_device_under_load(chipvpn_device_t *device, chipvpn_udp_t *udp) {
+	uint64_t now = chipvpn_get_tick();
+
+	if(device->cookie.window_start == 0ULL || !GTEQ(now, device->cookie.window_start) || GTEQ(now, device->cookie.window_start + 1000ULL)) {
+		device->cookie.window_start    = now;
+		device->cookie.handshake_count = 0U;
+	}
+
+	device->cookie.handshake_count++;
+
+	bool overloaded = (device->cookie.handshake_count >= CHIPVPN_COOKIE_LOAD_THRESHOLD) ||
+		(udp->rx_queue.size >= (udp->rx_queue.total_size / 4U));
+
+	if(overloaded) {
+		device->cookie.last_under_load = now;
+		return true;
+	}
+
+	return device->cookie.last_under_load != 0ULL &&
+		GTEQ(now, device->cookie.last_under_load) &&
+		LT(now, device->cookie.last_under_load + CHIPVPN_COOKIE_LOAD_HOLD);
+}
+
+bool chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, const chipvpn_address_t *address, uint32_t sender_index, const uint8_t *mac1) {
+	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
+		return false;
+	}
+
+	chipvpn_packet_cookie_t packet;
+	if(chipvpn_noise_produce_cookie(device, &packet, address, sender_index, mac1) != CHIPVPN_NOISE_OK) {
+		return false;
+	}
+
+	LOG_INFO("sending cookie challenge to [%s:%u]\n", chipvpn_address_to_char((chipvpn_address_t *)address), address->port);
+
+	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), (chipvpn_address_t *)address) > 0;
 }
 
 void chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp) {
