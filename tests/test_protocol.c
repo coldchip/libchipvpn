@@ -1,0 +1,545 @@
+#define _DEFAULT_SOURCE
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <endian.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include "test.h"
+#include "chipvpn.h"
+#include "config.h"
+#include "noise.h"
+#include "peer.h"
+#include "packet.h"
+#include "base64.h"
+
+/* Initialize a user-space chipvpn_t without requiring root or /dev/net/tun */
+typedef struct {
+	chipvpn_t vpn;
+	int       ipc_peer_fd;
+} userspace_node_t;
+
+static void node_init(userspace_node_t *n) {
+	memset(n, 0, sizeof(*n));
+	chipvpn_update_tick();
+
+	n->vpn.device.fd  = open("/dev/null", O_RDWR | O_CLOEXEC);
+	n->vpn.device.mtu = 1420;
+	TEST_ASSERT(n->vpn.device.fd >= 0);
+	chipvpn_list_clear(&n->vpn.device.peers);
+	TEST_ASSERT(chipvpn_queue_init(&n->vpn.device.tx_queue, 4));
+	TEST_ASSERT(chipvpn_queue_init(&n->vpn.device.rx_queue, 4));
+
+	TEST_ASSERT(chipvpn_udp_init(&n->vpn.udp));
+
+	int sv[2];
+	TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+	TEST_ASSERT(chipvpn_ipc_init(&n->vpn.ipc, sv[0]));
+	n->ipc_peer_fd = sv[1];
+}
+
+static void node_cleanup(userspace_node_t *n) {
+	while(!chipvpn_list_empty(&n->vpn.device.peers)) {
+		chipvpn_peer_t *p = (chipvpn_peer_t *)chipvpn_list_remove(chipvpn_list_begin(&n->vpn.device.peers));
+		chipvpn_peer_free(p);
+	}
+	free(n->vpn.device.postup);
+	free(n->vpn.device.postdown);
+	chipvpn_queue_cleanup(&n->vpn.device.tx_queue);
+	chipvpn_queue_cleanup(&n->vpn.device.rx_queue);
+	close(n->vpn.device.fd);
+
+	chipvpn_udp_cleanup(&n->vpn.udp);
+	chipvpn_ipc_cleanup(&n->vpn.ipc);
+	close(n->ipc_peer_fd);
+}
+
+/* Move queued UDP datagrams from sender->udp.tx_queue to receiver->udp.rx_queue */
+static size_t shuttle_udp(userspace_node_t *sender, userspace_node_t *receiver, const chipvpn_address_t *src_addr) {
+	size_t moved = 0;
+	while(chipvpn_queue_pop_acquire(&sender->vpn.udp.tx_queue) && chipvpn_queue_push_acquire(&receiver->vpn.udp.rx_queue)) {
+		uint8_t buf[QUEUE_ENTRY_SIZE];
+		chipvpn_address_t dst_addr = {0};
+		size_t n = chipvpn_queue_pop(&sender->vpn.udp.tx_queue, buf, sizeof(buf), &dst_addr);
+		chipvpn_queue_push(&receiver->vpn.udp.rx_queue, buf, n, (chipvpn_address_t *)src_addr);
+		moved++;
+	}
+	return moved;
+}
+
+static size_t build_ipv4_pkt(uint8_t *buf, const char *src_ip, const char *dst_ip, const char *payload) {
+	size_t plen  = strlen(payload);
+	size_t total = sizeof(ipv4_hdr_t) + plen;
+	memset(buf, 0, total);
+	ipv4_hdr_t *ip4 = (ipv4_hdr_t *)buf;
+	ip4->version = 4;
+	ip4->ihl     = 5;
+	ip4->ip_len  = htobe16((uint16_t)total);
+	ip4->ip_ttl  = 64;
+	ip4->ip_p    = 17;
+	inet_pton(AF_INET, src_ip, &ip4->src_addr);
+	inet_pton(AF_INET, dst_ip, &ip4->dst_addr);
+	memcpy(buf + sizeof(ipv4_hdr_t), payload, plen);
+	return total;
+}
+
+static size_t build_ipv6_pkt(uint8_t *buf, const char *src_ip, const char *dst_ip, const char *payload) {
+	size_t plen  = strlen(payload);
+	size_t total = sizeof(ipv6_hdr_t) + plen;
+	memset(buf, 0, total);
+	ipv6_hdr_t *ip6 = (ipv6_hdr_t *)buf;
+	buf[0]           = 0x60;
+	ip6->payload_len = htobe16((uint16_t)plen);
+	ip6->next_header = 17;
+	ip6->hop_limit   = 64;
+	inet_pton(AF_INET6, src_ip, ip6->src_addr);
+	inet_pton(AF_INET6, dst_ip, ip6->dst_addr);
+	memcpy(buf + sizeof(ipv6_hdr_t), payload, plen);
+	return total;
+}
+
+static void test_config_command_device_peer_and_remove(void) {
+	userspace_node_t n;
+	node_init(&n);
+
+	uint8_t dev_priv[32], dev_pub[32], peer_priv[32], peer_pub[32], psk[32];
+	TEST_ASSERT(chipvpn_noise_generate_keypair(dev_pub, dev_priv));
+	TEST_ASSERT(chipvpn_noise_generate_keypair(peer_pub, peer_priv));
+	memset(psk, 0x3C, sizeof(psk));
+
+	char dev_priv_b64[64] = {0}, peer_pub_b64[64] = {0}, psk_b64[64] = {0};
+	b64_encode(dev_priv, 32, (uint8_t *)dev_priv_b64);
+	b64_encode(peer_pub, 32, (uint8_t *)peer_pub_b64);
+	b64_encode(psk,      32, (uint8_t *)psk_b64);
+
+	char cfg[1024];
+	snprintf(cfg, sizeof(cfg),
+		"section:device\n"
+		"private:%s\n"
+		"postup:true\n"
+		"postdown:true\n"
+		"section:peer\n"
+		"ephemeral:1\n"
+		"public:%s\n"
+		"psk:%s\n"
+		"address:[2001:db8::1]:51820\n"
+		"allow:10.8.0.2/32\n"
+		"allow:[fd00::2]/128\n"
+		"inbound:0.0.0.0/0\n"
+		"outbound:0.0.0.0/0\n",
+		dev_priv_b64, peer_pub_b64, psk_b64
+	);
+
+	chipvpn_config_command(&n.vpn, cfg);
+	TEST_ASSERT(memcmp(n.vpn.device.static_public, dev_pub, 32) == 0);
+	TEST_ASSERT(chipvpn_list_size(&n.vpn.device.peers) == 1);
+
+	chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_pubkey(&n.vpn.device, peer_pub);
+	TEST_ASSERT(peer != NULL);
+	TEST_ASSERT(peer->type == PEER_EPHEMERAL);
+	TEST_ASSERT(peer->config.endpoint.port == 51820);
+	TEST_ASSERT(peer->config.allow_size == 2);
+	TEST_ASSERT(memcmp(peer->config.psk, psk, 32) == 0);
+
+	/* remove:<pubkey> removes and frees the peer */
+	snprintf(cfg, sizeof(cfg), "remove:%s\n", peer_pub_b64);
+	chipvpn_config_command(&n.vpn, cfg);
+	TEST_ASSERT(chipvpn_list_empty(&n.vpn.device.peers));
+
+	node_cleanup(&n);
+}
+
+static void test_end_to_end_tunnel_ipv4_and_ipv6(void) {
+	userspace_node_t client, server;
+	node_init(&client);
+	node_init(&server);
+
+	uint8_t c_priv[32], c_pub[32], s_priv[32], s_pub[32];
+	TEST_ASSERT(chipvpn_noise_generate_keypair(c_pub, c_priv));
+	TEST_ASSERT(chipvpn_noise_generate_keypair(s_pub, s_priv));
+
+	char c_priv_b64[64] = {0}, c_pub_b64[64] = {0};
+	char s_priv_b64[64] = {0}, s_pub_b64[64] = {0};
+	b64_encode(c_priv, 32, (uint8_t *)c_priv_b64);
+	b64_encode(c_pub,  32, (uint8_t *)c_pub_b64);
+	b64_encode(s_priv, 32, (uint8_t *)s_priv_b64);
+	b64_encode(s_pub,  32, (uint8_t *)s_pub_b64);
+
+	char cfg[1024];
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\naddress:127.0.0.1:51820\n"
+		"allow:10.8.0.1/32\nallow:[fd00::1]/128\n"
+		"inbound:0.0.0.0/0\ninbound:[::]/0\noutbound:0.0.0.0/0\noutbound:[::]/0\n",
+		c_priv_b64, s_pub_b64
+	);
+	chipvpn_config_command(&client.vpn, cfg);
+
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\n"
+		"allow:10.8.0.2/32\nallow:[fd00::2]/128\n"
+		"inbound:0.0.0.0/0\ninbound:[::]/0\noutbound:0.0.0.0/0\noutbound:[::]/0\n",
+		s_priv_b64, c_pub_b64
+	);
+	chipvpn_config_command(&server.vpn, cfg);
+
+	chipvpn_address_t c_addr = {0}, s_addr = {0};
+	chipvpn_address_set_ip(&c_addr, "127.0.0.1"); c_addr.port = 40001;
+	chipvpn_address_set_ip(&s_addr, "127.0.0.1"); s_addr.port = 51820;
+
+	/* 1. Client initiates connect -> Server replies AUTH_REPLY -> Client promotes & sends keepalive -> Server promotes */
+	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
+	chipvpn_peer_t *p_on_s = (chipvpn_peer_t *)chipvpn_list_front(&server.vpn.device.peers);
+	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
+
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(shuttle_udp(&server, &client, &s_addr) == 1);
+
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session));
+	/* confirming keepalive queued by client */
+	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
+
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_s->session));
+	TEST_ASSERT(!p_on_s->cookie.has_mac1);
+
+	/* 2. Tunnel IPv4 packet client -> server */
+	uint8_t ip_in[128], ip_out[128];
+	size_t v4_len = build_ipv4_pkt(ip_in, "10.8.0.2", "10.8.0.1", "hello-ipv4-tunnel");
+	chipvpn_queue_push(&client.vpn.device.rx_queue, ip_in, v4_len, NULL);
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
+	chipvpn_service(&server.vpn);
+
+	size_t got = chipvpn_queue_pop(&server.vpn.device.tx_queue, ip_out, sizeof(ip_out), NULL);
+	TEST_ASSERT(got == v4_len);
+	TEST_ASSERT(memcmp(ip_in, ip_out, v4_len) == 0);
+	TEST_ASSERT(p_on_c->tx == v4_len && p_on_s->rx == v4_len);
+
+	/* 3. Tunnel IPv6 packet server -> client */
+	size_t v6_len = build_ipv6_pkt(ip_in, "fd00::1", "fd00::2", "hello-ipv6-return-path");
+	chipvpn_queue_push(&server.vpn.device.rx_queue, ip_in, v6_len, NULL);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(shuttle_udp(&server, &client, &s_addr) == 1);
+	chipvpn_service(&client.vpn);
+
+	got = chipvpn_queue_pop(&client.vpn.device.tx_queue, ip_out, sizeof(ip_out), NULL);
+	TEST_ASSERT(got == v6_len);
+	TEST_ASSERT(memcmp(ip_in, ip_out, v6_len) == 0);
+
+	node_cleanup(&client);
+	node_cleanup(&server);
+}
+
+static void test_tunnel_allowedips_and_firewall_drops(void) {
+	userspace_node_t client, server;
+	node_init(&client);
+	node_init(&server);
+
+	uint8_t c_priv[32], c_pub[32], s_priv[32], s_pub[32];
+	TEST_ASSERT(chipvpn_noise_generate_keypair(c_pub, c_priv));
+	TEST_ASSERT(chipvpn_noise_generate_keypair(s_pub, s_priv));
+
+	char c_priv_b64[64] = {0}, c_pub_b64[64] = {0};
+	char s_priv_b64[64] = {0}, s_pub_b64[64] = {0};
+	b64_encode(c_priv, 32, (uint8_t *)c_priv_b64);
+	b64_encode(c_pub,  32, (uint8_t *)c_pub_b64);
+	b64_encode(s_priv, 32, (uint8_t *)s_priv_b64);
+	b64_encode(s_pub,  32, (uint8_t *)s_pub_b64);
+
+	/* Server only allows inner src 10.8.0.2/32 and inbound dst 10.8.0.1/32 */
+	char cfg[1024];
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\naddress:127.0.0.1:51820\n"
+		"allow:0.0.0.0/0\ninbound:0.0.0.0/0\noutbound:10.8.0.0/24\n",
+		c_priv_b64, s_pub_b64
+	);
+	chipvpn_config_command(&client.vpn, cfg);
+
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\n"
+		"allow:10.8.0.2/32\ninbound:10.8.0.1/32\noutbound:0.0.0.0/0\n",
+		s_priv_b64, c_pub_b64
+	);
+	chipvpn_config_command(&server.vpn, cfg);
+
+	chipvpn_address_t c_addr = {0}, s_addr = {0};
+	chipvpn_address_set_ip(&c_addr, "127.0.0.1"); c_addr.port = 40002;
+	chipvpn_address_set_ip(&s_addr, "127.0.0.1"); s_addr.port = 51820;
+
+	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
+	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	shuttle_udp(&client, &server, &c_addr);
+	chipvpn_service(&server.vpn);
+	shuttle_udp(&server, &client, &s_addr);
+	chipvpn_service(&client.vpn);
+	shuttle_udp(&client, &server, &c_addr);
+	chipvpn_service(&server.vpn);
+
+	uint8_t pkt[128];
+	/* 1. Outbound firewall drop on client (src 192.168.1.5 not in 10.8.0.0/24) */
+	size_t len = build_ipv4_pkt(pkt, "192.168.1.5", "10.8.0.1", "blocked-outbound");
+	chipvpn_queue_push(&client.vpn.device.rx_queue, pkt, len, NULL);
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(chipvpn_queue_pop_acquire(&client.vpn.udp.tx_queue) == NULL);
+
+	/* 2. Cryptokey routing AllowedIPs drop on server (spoofed inner src 10.8.0.99 != 10.8.0.2/32) */
+	len = build_ipv4_pkt(pkt, "10.8.0.99", "10.8.0.1", "spoofed-src");
+	chipvpn_queue_push(&client.vpn.device.rx_queue, pkt, len, NULL);
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(chipvpn_queue_pop_acquire(&server.vpn.device.tx_queue) == NULL);
+
+	/* 3. Inbound firewall drop on server (dst 8.8.8.8 != 10.8.0.1/32) */
+	len = build_ipv4_pkt(pkt, "10.8.0.2", "8.8.8.8", "blocked-inbound-dst");
+	chipvpn_queue_push(&client.vpn.device.rx_queue, pkt, len, NULL);
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(chipvpn_queue_pop_acquire(&server.vpn.device.tx_queue) == NULL);
+
+	node_cleanup(&client);
+	node_cleanup(&server);
+}
+
+static void test_endpoint_roaming_and_tamper_protection(void) {
+	userspace_node_t client, server;
+	node_init(&client);
+	node_init(&server);
+
+	uint8_t c_priv[32], c_pub[32], s_priv[32], s_pub[32];
+	TEST_ASSERT(chipvpn_noise_generate_keypair(c_pub, c_priv));
+	TEST_ASSERT(chipvpn_noise_generate_keypair(s_pub, s_priv));
+
+	char c_priv_b64[64] = {0}, c_pub_b64[64] = {0};
+	char s_priv_b64[64] = {0}, s_pub_b64[64] = {0};
+	b64_encode(c_priv, 32, (uint8_t *)c_priv_b64);
+	b64_encode(c_pub,  32, (uint8_t *)c_pub_b64);
+	b64_encode(s_priv, 32, (uint8_t *)s_priv_b64);
+	b64_encode(s_pub,  32, (uint8_t *)s_pub_b64);
+
+	char cfg[1024];
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\naddress:127.0.0.1:51820\n"
+		"allow:0.0.0.0/0\ninbound:0.0.0.0/0\noutbound:0.0.0.0/0\n",
+		c_priv_b64, s_pub_b64
+	);
+	chipvpn_config_command(&client.vpn, cfg);
+
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\n"
+		"allow:10.8.0.2/32\ninbound:0.0.0.0/0\noutbound:0.0.0.0/0\n",
+		s_priv_b64, c_pub_b64
+	);
+	chipvpn_config_command(&server.vpn, cfg);
+
+	chipvpn_address_t c_addr = {0}, roamed_addr = {0}, attacker_addr = {0}, s_addr = {0};
+	chipvpn_address_set_ip(&c_addr, "127.0.0.1");        c_addr.port        = 41000;
+	chipvpn_address_set_ip(&roamed_addr, "127.0.0.1");   roamed_addr.port   = 42000;
+	chipvpn_address_set_ip(&attacker_addr, "127.0.0.1"); attacker_addr.port = 65000;
+	chipvpn_address_set_ip(&s_addr, "127.0.0.1");        s_addr.port        = 51820;
+
+	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
+	chipvpn_peer_t *p_on_s = (chipvpn_peer_t *)chipvpn_list_front(&server.vpn.device.peers);
+	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	shuttle_udp(&client, &server, &c_addr);
+	chipvpn_service(&server.vpn);
+	shuttle_udp(&server, &client, &s_addr);
+	chipvpn_service(&client.vpn);
+	shuttle_udp(&client, &server, &c_addr);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(p_on_s->address.port == 41000);
+
+	/* Tampered packet from attacker_addr must NOT update peer->address */
+	uint8_t pkt[128];
+	size_t len = build_ipv4_pkt(pkt, "10.8.0.2", "10.8.0.1", "roam-check");
+	chipvpn_queue_push(&client.vpn.device.rx_queue, pkt, len, NULL);
+	chipvpn_service(&client.vpn);
+
+	uint8_t wire[QUEUE_ENTRY_SIZE];
+	size_t wire_len = chipvpn_queue_pop(&client.vpn.udp.tx_queue, wire, sizeof(wire), NULL);
+	wire[wire_len - 1] ^= 0xFF; /* corrupt Poly1305 tag */
+	chipvpn_queue_push(&server.vpn.udp.rx_queue, wire, wire_len, &attacker_addr);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(p_on_s->address.port == 41000);
+
+	/* Valid packet from roamed_addr updates peer->address seamlessly */
+	wire[wire_len - 1] ^= 0xFF;
+	chipvpn_queue_push(&server.vpn.udp.rx_queue, wire, wire_len, &roamed_addr);
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(p_on_s->address.port == 42000);
+
+	node_cleanup(&client);
+	node_cleanup(&server);
+}
+
+static void test_dynamic_ipc_auth_and_replay(void) {
+	userspace_node_t client, server;
+	node_init(&client);
+	node_init(&server);
+
+	uint8_t c_priv[32], c_pub[32], s_priv[32], s_pub[32];
+	TEST_ASSERT(chipvpn_noise_generate_keypair(c_pub, c_priv));
+	TEST_ASSERT(chipvpn_noise_generate_keypair(s_pub, s_priv));
+
+	char c_priv_b64[64] = {0}, c_pub_b64[64] = {0};
+	char s_priv_b64[64] = {0}, s_pub_b64[64] = {0};
+	b64_encode(c_priv, 32, (uint8_t *)c_priv_b64);
+	b64_encode(c_pub,  32, (uint8_t *)c_pub_b64);
+	b64_encode(s_priv, 32, (uint8_t *)s_priv_b64);
+	b64_encode(s_pub,  32, (uint8_t *)s_pub_b64);
+
+	char cfg[512];
+	snprintf(cfg, sizeof(cfg),
+		"section:device\nprivate:%s\n"
+		"section:peer\npublic:%s\naddress:127.0.0.1:51820\n"
+		"allow:0.0.0.0/0\ninbound:0.0.0.0/0\noutbound:0.0.0.0/0\n",
+		c_priv_b64, s_pub_b64
+	);
+	chipvpn_config_command(&client.vpn, cfg);
+
+	/* Server initially has NO peers configured */
+	snprintf(cfg, sizeof(cfg), "section:device\nprivate:%s\n", s_priv_b64);
+	chipvpn_config_command(&server.vpn, cfg);
+	TEST_ASSERT(chipvpn_list_empty(&server.vpn.device.peers));
+
+	chipvpn_address_t c_addr = {0}, s_addr = {0};
+	chipvpn_address_set_ip(&c_addr, "127.0.0.1"); c_addr.port = 43000;
+	chipvpn_address_set_ip(&s_addr, "127.0.0.1"); s_addr.port = 51820;
+
+	/* Unknown client sends AUTH -> server emits AUTH <pubkey> <replay> on IPC */
+	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
+	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	shuttle_udp(&client, &server, &c_addr);
+	chipvpn_service(&server.vpn);
+
+	char ipc_msg[1024] = {0};
+	size_t ipc_len = chipvpn_queue_pop(&server.vpn.ipc.tx_queue, ipc_msg, sizeof(ipc_msg) - 1, NULL);
+	TEST_ASSERT(ipc_len > 0);
+
+	char got_pub[128] = {0}, got_replay[512] = {0};
+	TEST_ASSERT(sscanf(ipc_msg, "AUTH %127s %511s", got_pub, got_replay) == 2);
+	TEST_ASSERT(strcmp(got_pub, c_pub_b64) == 0);
+
+	/* Auth controller provisions peer + replays AUTH via IPC rx_queue */
+	char reply_cmd[1024];
+	snprintf(reply_cmd, sizeof(reply_cmd),
+		"section:peer\n"
+		"ephemeral:1\n"
+		"public:%s\n"
+		"allow:10.8.0.2/32\n"
+		"inbound:0.0.0.0/0\n"
+		"outbound:0.0.0.0/0\n"
+		"auth:%s\n",
+		got_pub, got_replay
+	);
+	chipvpn_queue_push(&server.vpn.ipc.rx_queue, reply_cmd, strlen(reply_cmd), NULL);
+
+	/* Service processes IPC config, replays AUTH into udp.rx_queue, and sends AUTH_REPLY */
+	chipvpn_service(&server.vpn);
+	TEST_ASSERT(chipvpn_list_size(&server.vpn.device.peers) == 1);
+	TEST_ASSERT(shuttle_udp(&server, &client, &s_addr) == 1);
+
+	chipvpn_service(&client.vpn);
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session));
+
+	node_cleanup(&client);
+	node_cleanup(&server);
+}
+
+static void test_real_udp_and_ipc_sockets(void) {
+	chipvpn_udp_t u1 = {0}, u2 = {0};
+	TEST_ASSERT(chipvpn_udp_init(&u1));
+	TEST_ASSERT(chipvpn_udp_init(&u2));
+
+	chipvpn_address_t bind_addr = {0};
+	TEST_ASSERT(chipvpn_address_set_ip(&bind_addr, "127.0.0.1"));
+	bind_addr.port = 0;
+	TEST_ASSERT(chipvpn_udp_bind(&u1, &bind_addr));
+	TEST_ASSERT(chipvpn_udp_bind(&u2, &bind_addr));
+
+	/* query kernel-assigned ephemeral port of u2 */
+	struct sockaddr_storage ss = {0};
+	socklen_t slen = sizeof(ss);
+	TEST_ASSERT(getsockname(u2.fd, (struct sockaddr *)&ss, &slen) == 0);
+	uint16_t u2_port = (u2.family == AF_INET6)
+		? ntohs(((struct sockaddr_in6 *)&ss)->sin6_port)
+		: ntohs(((struct sockaddr_in *)&ss)->sin_port);
+	TEST_ASSERT(u2_port > 0);
+
+	chipvpn_address_t dst = {0};
+	chipvpn_address_set_ip(&dst, "127.0.0.1");
+	dst.port = u2_port;
+
+	static const char payload[] = "loopback-udp-datagram";
+	TEST_ASSERT(chipvpn_queue_push(&u1.tx_queue, (void *)payload, sizeof(payload), &dst) == sizeof(payload));
+
+	/* flush u1 -> kernel -> u2 via select + preselect/postselect */
+	for(int step = 0; step < 4; step++) {
+		fd_set rd, wd;
+		FD_ZERO(&rd);
+		FD_ZERO(&wd);
+		int m1 = 0, m2 = 0;
+		chipvpn_udp_preselect(&u1, &rd, &wd, &m1);
+		chipvpn_udp_preselect(&u2, &rd, &wd, &m2);
+		struct timeval tv = {.tv_sec = 0, .tv_usec = 50000};
+		if(select(MAX(m1, m2) + 1, &rd, &wd, NULL, &tv) > 0) {
+			chipvpn_udp_postselect(&u1, &rd, &wd);
+			chipvpn_udp_postselect(&u2, &rd, &wd);
+		}
+	}
+
+	char rx_buf[64] = {0};
+	chipvpn_address_t rx_src = {0};
+	TEST_ASSERT(chipvpn_queue_pop(&u2.rx_queue, rx_buf, sizeof(rx_buf), &rx_src) == sizeof(payload));
+	TEST_ASSERT(strcmp(rx_buf, payload) == 0);
+
+	chipvpn_udp_cleanup(&u1);
+	chipvpn_udp_cleanup(&u2);
+
+	/* IPC Unix stream socketpair roundtrip */
+	int sv[2];
+	TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+	chipvpn_ipc_t ipc = {0};
+	TEST_ASSERT(chipvpn_ipc_init(&ipc, sv[0]));
+	TEST_ASSERT(chipvpn_ipc_printf(&ipc, "HELLO %d", 42));
+
+	fd_set rd, wd;
+	FD_ZERO(&rd);
+	FD_ZERO(&wd);
+	int maxfd = 0;
+	chipvpn_ipc_preselect(&ipc, &rd, &wd, &maxfd);
+	struct timeval tv = {.tv_sec = 0, .tv_usec = 50000};
+	TEST_ASSERT(select(maxfd + 1, &rd, &wd, NULL, &tv) > 0);
+	chipvpn_ipc_postselect(&ipc, &rd, &wd);
+
+	char peer_read[64] = {0};
+	TEST_ASSERT(read(sv[1], peer_read, sizeof(peer_read) - 1) > 0);
+	TEST_ASSERT(strncmp(peer_read, "HELLO 42\n", 9) == 0);
+
+	chipvpn_ipc_cleanup(&ipc);
+	close(sv[0]);
+	close(sv[1]);
+}
+
+int main(void) {
+	TEST_RUN(test_config_command_device_peer_and_remove);
+	TEST_RUN(test_end_to_end_tunnel_ipv4_and_ipv6);
+	TEST_RUN(test_tunnel_allowedips_and_firewall_drops);
+	TEST_RUN(test_endpoint_roaming_and_tamper_protection);
+	TEST_RUN(test_dynamic_ipc_auth_and_replay);
+	TEST_RUN(test_real_udp_and_ipc_sockets);
+	TEST_SUMMARY("test_protocol");
+	return 0;
+}

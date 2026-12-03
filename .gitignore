@@ -1,5 +1,13 @@
 chipvpn
 src/*.o
+tests/*.o
+tests/*.log
+tests/*.trs
+tests/test_crypto
+tests/test_noise
+tests/test_network
+tests/test_protocol
+test-suite.log
 
 libtool
 
