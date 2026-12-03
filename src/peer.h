@@ -174,8 +174,8 @@ typedef struct chipvpn_peer {
 		uint64_t last_created;
 		uint8_t value[CHIPVPN_COOKIE_SIZE];
 		/* mac1 of the last handshake packet sent, needed to decrypt the cookie */
-		uint8_t mac1[POLY1305_MAC_SIZE];
 		bool has_mac1;
+		uint8_t mac1[POLY1305_MAC_SIZE];
 	} cookie;
 
 	/* sessions */

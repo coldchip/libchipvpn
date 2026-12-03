@@ -247,15 +247,15 @@ int chipvpn_noise_produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer
 	chipvpn_noise_compute_mac1(packet, offsetof(chipvpn_packet_auth_t, mac1), packet->mac1, peer->config.static_public);
 	chipvpn_noise_compute_mac2(packet, offsetof(chipvpn_packet_auth_t, mac2), packet->mac2, cookie);
 
-	/* commit state */
-	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
+	/* commit states */
+	peer->cookie.has_mac1      = true;
 	peer->handshake.inbound_id = inbound_id;
+
+	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
 	memcpy(peer->handshake.chain_key,         chain_key,         sizeof(chain_key));
 	memcpy(peer->handshake.hash_key,          hash_key,          sizeof(hash_key));
 	memcpy(peer->handshake.ephemeral_private, ephemeral_private, sizeof(ephemeral_private));
-
 	memcpy(peer->cookie.mac1, packet->mac1, sizeof(packet->mac1));
-	peer->cookie.has_mac1 = true;
 
 	return CHIPVPN_NOISE_OK;
 }
@@ -336,10 +336,11 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 	}
 	chipvpn_noise_kdf1(chain_key, chain_key, dh, sizeof(dh));
 
-	/* commit state */
-	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
+	/* commit states */
 	peer->cookie.has_mac1       = false;
 	peer->handshake.outbound_id = le32toh(packet->sender_index);
+
+	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
 	memcpy(peer->timestamp,                  timestamp,        sizeof(timestamp));
 	memcpy(peer->handshake.chain_key,        chain_key,        sizeof(chain_key));
 	memcpy(peer->handshake.hash_key,         hash_key,         sizeof(hash_key));
@@ -391,7 +392,7 @@ int chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, 
 	/* commit state */
 	peer->cookie.has_mac1      = true;
 	peer->handshake.inbound_id = inbound_id;
-
+	
 	memcpy(peer->cookie.mac1, packet->mac1, sizeof(packet->mac1));
 	memcpy(peer->handshake.chain_key, chain_key, sizeof(chain_key));
 
