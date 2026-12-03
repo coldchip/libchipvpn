@@ -26,6 +26,9 @@ extern "C"
 #define TUNSETPERSIST _IOW('T', 203, int)
 #endif
 
+#define CHIPVPN_OVERLOAD_RATE    100U
+#define CHIPVPN_OVERLOAD_TIMEOUT 1000ULL
+
 typedef struct chipvpn_peer chipvpn_peer_t;
 typedef struct chipvpn_peer_session chipvpn_peer_session_t;
 
@@ -64,6 +67,8 @@ chipvpn_peer_t         *chipvpn_device_lookup_peer_by_handshake(chipvpn_device_t
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, chipvpn_peer_session_t **session, uint32_t session_id);
 
 void                    chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp);
+
+bool                    chipvpn_device_overloaded();
 
 bool                    chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, uint32_t receiver_index, const uint8_t *mac1, chipvpn_address_t *address);
 
