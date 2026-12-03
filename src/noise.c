@@ -509,6 +509,7 @@ int chipvpn_noise_consume_cookie(chipvpn_device_t *device, chipvpn_peer_t **peer
 
 	/* commit state */
 	peer->cookie.last_created = chipvpn_get_tick();
+	peer->cookie.has_mac1     = false;
 	memcpy(peer->cookie.value, cookie, sizeof(cookie));
 
 	if(peer_out) {
