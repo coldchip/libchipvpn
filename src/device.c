@@ -20,6 +20,8 @@
 #include <errno.h>
 
 bool chipvpn_device_init(chipvpn_device_t *device) {
+	chipvpn_secure_zero(device, sizeof(chipvpn_device_t));
+
 	int fd = open("/dev/net/tun", O_RDWR | O_CLOEXEC | O_NONBLOCK);
 	if(fd < 0) {
 		return false;
