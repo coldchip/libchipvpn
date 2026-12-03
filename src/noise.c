@@ -338,6 +338,7 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 
 	/* commit state */
 	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
+	peer->cookie.has_mac1       = false;
 	peer->handshake.outbound_id = le32toh(packet->sender_index);
 	memcpy(peer->timestamp,                  timestamp,        sizeof(timestamp));
 	memcpy(peer->handshake.chain_key,        chain_key,        sizeof(chain_key));

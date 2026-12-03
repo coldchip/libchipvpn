@@ -247,9 +247,14 @@ void chipvpn_peer_session_promote(chipvpn_peer_t *peer) {
 		return;
 	}
 
+	/* reset has_mac1 because we'd just established a session */
+	peer->cookie.has_mac1 = false;
+
+	/* do a session rotation (shift next session to current session and current to previous) */
 	peer->prev_session = peer->session;
 	peer->session      = peer->next_session;
 
+	/* clear the already shifted session */
 	chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
 }
 
