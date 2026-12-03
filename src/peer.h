@@ -27,6 +27,8 @@ extern "C"
 #define CHIPVPN_REKEY_TIMEOUT        5000ULL
 #define CHIPVPN_PERSISTENT_KEEPALIVE 20000ULL
 #define CHIPVPN_EPHEMERAL_EXPIRY     60000ULL
+#define CHIPVPN_COOKIE_MAX_AGE       120000ULL
+#define CHIPVPN_COOKIE_LATENCY       5000ULL
 
 /* session timer logic */
 #define SESSION_NEXT_STALE(session)    ((session)->last_created + CHIPVPN_REKEY_AFTER_TIME)
@@ -40,6 +42,14 @@ extern "C"
 #define SESSION_FRESH(session) ( \
 	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
 	LT(chipvpn_get_tick(), SESSION_NEXT_STALE(session)) \
+)
+
+/* cookie timer logic */
+#define COOKIE_NEXT_STALE(cookie) ((cookie)->last_created + CHIPVPN_COOKIE_MAX_AGE - CHIPVPN_COOKIE_LATENCY)
+
+#define COOKIE_FRESH(cookie) ( \
+	GTEQ(chipvpn_get_tick(), (cookie)->last_created) && \
+	LT(chipvpn_get_tick(), COOKIE_NEXT_STALE(cookie)) \
 )
 
 /* peer timer logic */
@@ -158,6 +168,15 @@ typedef struct chipvpn_peer {
 		uint8_t hash_key[BLAKE2S_HASH_SIZE];
 	} handshake;
 
+	/* cookie received from the peer when it is overloaded */
+	struct {
+		/* last timestamp when cookie was received */
+		uint64_t last_created;
+		uint8_t value[CHIPVPN_COOKIE_SIZE];
+		/* mac1 of the last handshake packet sent, needed to decrypt the cookie */
+		uint8_t mac1[POLY1305_MAC_SIZE];
+	} cookie;
+
 	/* sessions */
 	chipvpn_peer_session_t prev_session;
 	chipvpn_peer_session_t session;
@@ -208,6 +227,8 @@ bool                    chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipv
 
 bool                    chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *socket);
 void                    chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer);
+
+void                    chipvpn_peer_recv_cookie(chipvpn_peer_t *peer);
 
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 

@@ -93,6 +93,13 @@ static void chipvpn_service_ipc(chipvpn_t *vpn) {
 	}
 }
 
+static bool chipvpn_overloaded(chipvpn_t *vpn) {
+	(void)vpn;
+
+	/* TODO: return true when the server is overloaded, handshakes then require a cookie */
+	return true;
+}
+
 static void chipvpn_service_inbound(chipvpn_t *vpn) {
 	/* socket => tunnel */
 	while(chipvpn_queue_pop_acquire(&vpn->udp.rx_queue) && chipvpn_queue_push_acquire(&vpn->device.tx_queue)) {
@@ -117,8 +124,11 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				uint8_t static_public[CURVE25519_KEY_SIZE];
 
 				/* process auth packet */
-				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, static_public);
+				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, &address, chipvpn_overloaded(vpn), static_public);
 				if(status != CHIPVPN_NOISE_OK) {
+					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
+					}
 					if(status == CHIPVPN_NOISE_ERR_LOOKUP) {
 						chipvpn_ipc_send_auth(&vpn->ipc, static_public, &address, packet);
 					}
@@ -138,12 +148,33 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_peer_t *peer = NULL;
 
 				/* process auth reply packet */
-				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet);
+				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet, &address, chipvpn_overloaded(vpn));
 				if(status != CHIPVPN_NOISE_OK) {
+					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
+					}
 					continue;
 				}
 				
 				chipvpn_peer_recv_auth_reply(peer, &vpn->udp, &address);
+			}
+			break;
+			case CHIPVPN_PACKET_COOKIE: {
+				if(r != sizeof(chipvpn_packet_cookie_t)) {
+					continue;
+				}
+
+				chipvpn_packet_cookie_t *packet = (chipvpn_packet_cookie_t*)buffer;
+
+				chipvpn_peer_t *peer = NULL;
+
+				/* process cookie packet */
+				int status = chipvpn_noise_consume_cookie(&vpn->device, &peer, packet);
+				if(status != CHIPVPN_NOISE_OK) {
+					continue;
+				}
+
+				chipvpn_peer_recv_cookie(peer);
 			}
 			break;
 			case CHIPVPN_PACKET_DATA: {

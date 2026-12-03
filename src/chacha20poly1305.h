@@ -16,6 +16,9 @@ extern "C"
 bool chipvpn_crypto_chacha20_poly1305_encrypt(const uint8_t *key, uint8_t *data, size_t data_size, uint64_t counter, const uint8_t *aad, size_t aad_size, uint8_t *mac);
 bool chipvpn_crypto_chacha20_poly1305_decrypt(const uint8_t *key, uint8_t *data, size_t data_size, uint64_t counter, const uint8_t *aad, size_t aad_size, const uint8_t *mac);
 
+bool chipvpn_crypto_xchacha20_poly1305_encrypt(const uint8_t *key, uint8_t *data, size_t data_size, const uint8_t *nonce, const uint8_t *aad, size_t aad_size, uint8_t *mac);
+bool chipvpn_crypto_xchacha20_poly1305_decrypt(const uint8_t *key, uint8_t *data, size_t data_size, const uint8_t *nonce, const uint8_t *aad, size_t aad_size, const uint8_t *mac);
+
 #ifdef __cplusplus
 }
 #endif

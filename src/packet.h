@@ -87,9 +87,12 @@ typedef struct {
 	uint16_t dst;
 } udp_tcp_port_t;
 
+#define CHIPVPN_COOKIE_SIZE 16U
+
 enum {
 	CHIPVPN_PACKET_AUTH = 1,
 	CHIPVPN_PACKET_AUTH_REPLY = 2,
+	CHIPVPN_PACKET_COOKIE = 3,
 	CHIPVPN_PACKET_DATA = 4,
 };
 
@@ -122,7 +125,7 @@ typedef struct __attribute__((__packed__)) {
 	uint8_t padding[3];
 	uint32_t receiver_index;
 	uint8_t nonce[24];
-	uint8_t cookie[16];
+	uint8_t cookie[CHIPVPN_COOKIE_SIZE];
 	uint8_t mac[POLY1305_MAC_SIZE]; 
 } chipvpn_packet_cookie_t;
 

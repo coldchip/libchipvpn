@@ -1,5 +1,6 @@
 #include "device.h"
 #include "peer.h"
+#include "noise.h"
 #include <stdint.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -176,6 +177,19 @@ void chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 			}
 		}
 	}
+}
+
+bool chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, uint32_t receiver_index, const uint8_t *mac1, chipvpn_address_t *address) {
+	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
+		return false;
+	}
+
+	chipvpn_packet_cookie_t packet;
+	if(chipvpn_noise_produce_cookie(device, &packet, receiver_index, mac1, address) != CHIPVPN_NOISE_OK) {
+		return false;
+	}
+
+	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
 
 bool chipvpn_device_set_postup(chipvpn_device_t *device, const char *command) {

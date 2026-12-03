@@ -70,3 +70,30 @@ void chacha20_xcrypt(chacha20_t *ctx, uint8_t *bytes, size_t size) {
 		ctx->position += chunk;
 	}
 }
+
+void hchacha20(uint8_t *out, const uint8_t *key, const uint8_t *nonce) {
+	chacha20_t ctx;
+
+	/* same state as chacha20, except the 16 byte nonce also fills the counter word */
+	chacha20_init(&ctx, key, nonce + 4);
+	chacha20_set_counter(&ctx, PACK4_LE(nonce));
+
+	uint32_t *x = ctx.state;
+
+	for(int i = 0; i < 10; i++) {
+		CHACHA20_QUARTERROUND(x, 0, 4, 8, 12)
+		CHACHA20_QUARTERROUND(x, 1, 5, 9, 13)
+		CHACHA20_QUARTERROUND(x, 2, 6, 10, 14)
+		CHACHA20_QUARTERROUND(x, 3, 7, 11, 15)
+		CHACHA20_QUARTERROUND(x, 0, 5, 10, 15)
+		CHACHA20_QUARTERROUND(x, 1, 6, 11, 12)
+		CHACHA20_QUARTERROUND(x, 2, 7, 8, 13)
+		CHACHA20_QUARTERROUND(x, 3, 4, 9, 14)
+	}
+
+	/* output the first and last rows, without the feed-forward */
+	for(int i = 0; i < 4; i++) {
+		UNPACK4_LE(out + (i * 4), x[i]);
+		UNPACK4_LE(out + 16 + (i * 4), x[12 + i]);
+	}
+}
