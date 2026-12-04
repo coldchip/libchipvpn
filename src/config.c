@@ -44,7 +44,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 					return;
 				}
 
-				chipvpn_list_insert(chipvpn_list_end(&vpn->device.peers), peer);
+				chipvpn_device_add_peer(&vpn->device, peer);
 				peer->last_created = chipvpn_get_tick();
 				continue;
 			}
@@ -72,7 +72,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 				return;
 			}
 
-			chipvpn_list_remove(&peer->node);
+			chipvpn_device_remove_peer(&vpn->device, peer);
 			chipvpn_peer_free(peer);
 			continue;
 		}
@@ -361,7 +361,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 					return;
 				}
 
-				if(!chipvpn_peer_set_public_key(peer, key_b64)) {
+				if(!chipvpn_device_set_peer_public_key(&vpn->device, peer, key_b64)) {
 					LOG_FATAL("invalid peer public key [%s]", key_b64);
 					return;
 				}

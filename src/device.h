@@ -19,6 +19,7 @@ extern "C"
 #include <net/if.h>
 #include "queue.h"
 #include "ratelimit.h"
+#include "peerlookup.h"
 
 #ifdef __linux__
 #define IFF_TUN 0x0001
@@ -37,6 +38,10 @@ typedef struct {
 	int mtu;
 	
 	chipvpn_list_t peers;
+
+	/* peers by public key, and by the indexes of their handshakes and sessions */
+	chipvpn_pubkey_hashtable_t pubkey_hashtable;
+	chipvpn_index_hashtable_t index_hashtable;
 
 	uint8_t static_public[CURVE25519_KEY_SIZE];
 	uint8_t static_private[CURVE25519_KEY_SIZE];
@@ -59,7 +64,11 @@ typedef struct {
 
 bool                    chipvpn_device_init(chipvpn_device_t *device);
 
-uint32_t                chipvpn_device_generate_index(chipvpn_device_t *device);
+void                    chipvpn_device_add_peer(chipvpn_device_t *device, chipvpn_peer_t *peer);
+void                    chipvpn_device_remove_peer(chipvpn_device_t *device, chipvpn_peer_t *peer);
+bool                    chipvpn_device_set_peer_public_key(chipvpn_device_t *device, chipvpn_peer_t *peer, const char *key);
+
+uint32_t                chipvpn_device_generate_index(chipvpn_device_t *device, chipvpn_peer_t *peer);
 
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_pubkey(chipvpn_device_t *device, const uint8_t *public);
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_ip(chipvpn_device_t *device, chipvpn_address_t *address);

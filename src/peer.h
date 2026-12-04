@@ -19,6 +19,7 @@ extern "C"
 #include "curve25519.h"
 #include "blake2s.h"
 #include "util.h"
+#include "peerlookup.h"
 
 /* timers (wireguard compliant) */
 #define CHIPVPN_REKEY_AFTER_TIME     120000ULL
@@ -155,6 +156,10 @@ typedef struct chipvpn_peer_session {
 
 typedef struct chipvpn_peer {
 	chipvpn_list_node_t node;
+
+	/* links into the device's pubkey and index hashtables */
+	chipvpn_pubkey_hashtable_entry_t pubkey_entry;
+	chipvpn_index_hashtable_entry_t indexes[CHIPVPN_PEER_MAX_INDEXES];
 
 	/* handshake and ephemerals */
 	struct {

@@ -111,7 +111,7 @@ int chipvpn_noise_produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer
 	SECURE32 uint8_t dh[CURVE25519_KEY_SIZE];
 	SECURE32 uint8_t key[CHACHA20_KEY_SIZE];
 
-	uint32_t inbound_id = chipvpn_device_generate_index(device);
+	uint32_t inbound_id = chipvpn_device_generate_index(device, peer);
 	if(inbound_id == 0) {
 		return CHIPVPN_NOISE_ERR_INDEX;
 	}
@@ -264,7 +264,7 @@ int chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, 
 	memcpy(chain_key, peer->handshake.chain_key, sizeof(chain_key));
 	memcpy(hash_key,  peer->handshake.hash_key,  sizeof(hash_key));
 
-	uint32_t inbound_id = chipvpn_device_generate_index(device);
+	uint32_t inbound_id = chipvpn_device_generate_index(device, peer);
 	if(inbound_id == 0) {
 		return CHIPVPN_NOISE_ERR_INDEX;
 	}

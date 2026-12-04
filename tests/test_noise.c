@@ -65,6 +65,11 @@ static void fixture_init(handshake_fixture_t *fx) {
 	TEST_ASSERT(chipvpn_ratelimit_init(&fx->c_dev.ratelimit));
 	TEST_ASSERT(chipvpn_ratelimit_init(&fx->s_dev.ratelimit));
 
+	TEST_ASSERT(chipvpn_pubkey_hashtable_init(&fx->c_dev.pubkey_hashtable));
+	TEST_ASSERT(chipvpn_pubkey_hashtable_init(&fx->s_dev.pubkey_hashtable));
+	TEST_ASSERT(chipvpn_index_hashtable_init(&fx->c_dev.index_hashtable));
+	TEST_ASSERT(chipvpn_index_hashtable_init(&fx->s_dev.index_hashtable));
+
 	fx->p_on_c = chipvpn_peer_create();
 	fx->p_on_s = chipvpn_peer_create();
 	TEST_ASSERT(fx->p_on_c && fx->p_on_s);
@@ -72,8 +77,8 @@ static void fixture_init(handshake_fixture_t *fx) {
 	TEST_ASSERT(chipvpn_peer_set_public_key(fx->p_on_c, s_pub_b64));
 	TEST_ASSERT(chipvpn_peer_set_public_key(fx->p_on_s, c_pub_b64));
 
-	chipvpn_list_insert(chipvpn_list_end(&fx->c_dev.peers), fx->p_on_c);
-	chipvpn_list_insert(chipvpn_list_end(&fx->s_dev.peers), fx->p_on_s);
+	chipvpn_device_add_peer(&fx->c_dev, fx->p_on_c);
+	chipvpn_device_add_peer(&fx->s_dev, fx->p_on_s);
 
 	TEST_ASSERT(chipvpn_address_set_ip(&fx->c_addr, "198.51.100.2"));
 	fx->c_addr.port = 41234;
@@ -86,6 +91,10 @@ static void fixture_cleanup(handshake_fixture_t *fx) {
 	chipvpn_peer_free(fx->p_on_s);
 	chipvpn_ratelimit_cleanup(&fx->c_dev.ratelimit);
 	chipvpn_ratelimit_cleanup(&fx->s_dev.ratelimit);
+	chipvpn_pubkey_hashtable_cleanup(&fx->c_dev.pubkey_hashtable);
+	chipvpn_pubkey_hashtable_cleanup(&fx->s_dev.pubkey_hashtable);
+	chipvpn_index_hashtable_cleanup(&fx->c_dev.index_hashtable);
+	chipvpn_index_hashtable_cleanup(&fx->s_dev.index_hashtable);
 }
 
 static void test_normal_handshake_and_psk(void) {
@@ -141,7 +150,7 @@ static void test_unknown_peer_lookup_outputs_pubkey(void) {
 	handshake_fixture_t fx;
 	fixture_init(&fx);
 
-	chipvpn_list_remove(&fx.p_on_s->node);
+	chipvpn_device_remove_peer(&fx.s_dev, fx.p_on_s);
 
 	chipvpn_packet_auth_t auth;
 	uint8_t extracted_pub[CURVE25519_KEY_SIZE] = {0};
@@ -366,31 +375,35 @@ static void test_session_rotation_prev_current_next(void) {
 	handshake_fixture_t fx;
 	fixture_init(&fx);
 
-	/* session #1 */
+	/* session #1, the index comes from the device so it is in the index hashtable */
+	uint32_t id1 = chipvpn_device_generate_index(&fx.s_dev, fx.p_on_s);
+	TEST_ASSERT(id1 != 0U);
 	fx.p_on_s->next_session.last_created = mock_tick;
-	fx.p_on_s->next_session.inbound.id   = 101U;
+	fx.p_on_s->next_session.inbound.id   = id1;
 	chipvpn_peer_session_promote(fx.p_on_s);
-	TEST_ASSERT(fx.p_on_s->session.inbound.id == 101U);
+	TEST_ASSERT(fx.p_on_s->session.inbound.id == id1);
 	TEST_ASSERT(fx.p_on_s->next_session.inbound.id == 0U);
 
 	/* session #2 (rekey arrives while session #1 is still active) */
 	mock_tick += 60000ULL;
+	uint32_t id2 = chipvpn_device_generate_index(&fx.s_dev, fx.p_on_s);
+	TEST_ASSERT(id2 != 0U && id2 != id1);
 	fx.p_on_s->next_session.last_created = mock_tick;
-	fx.p_on_s->next_session.inbound.id   = 202U;
+	fx.p_on_s->next_session.inbound.id   = id2;
 
 	/* all three slots lookup properly before & after promotion */
 	chipvpn_peer_session_t *found = NULL;
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 101U) == fx.p_on_s && found == &fx.p_on_s->session);
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 202U) == fx.p_on_s && found == &fx.p_on_s->next_session);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id1) == fx.p_on_s && found == &fx.p_on_s->session);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id2) == fx.p_on_s && found == &fx.p_on_s->next_session);
 
 	chipvpn_peer_session_promote(fx.p_on_s);
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 101U) == fx.p_on_s && found == &fx.p_on_s->prev_session);
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 202U) == fx.p_on_s && found == &fx.p_on_s->session);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id1) == fx.p_on_s && found == &fx.p_on_s->prev_session);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id2) == fx.p_on_s && found == &fx.p_on_s->session);
 
 	/* after 120s more, session #1 (total age 180s) expires while session #2 (age 120s) stays active */
 	mock_tick += 120000ULL;
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 101U) == NULL);
-	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 202U) == fx.p_on_s);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id1) == NULL);
+	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, id2) == fx.p_on_s);
 
 	fixture_cleanup(&fx);
 }
@@ -424,7 +437,7 @@ static void test_device_index_generation_and_lookups(void) {
 	TEST_ASSERT(chipvpn_peer_add_allowip(fx.p_on_s, "10.99.0.2", 32));
 
 	for(int i = 0; i < 32; i++) {
-		uint32_t idx = chipvpn_device_generate_index(&fx.s_dev);
+		uint32_t idx = chipvpn_device_generate_index(&fx.s_dev, fx.p_on_s);
 		TEST_ASSERT(idx != 0U);
 	}
 

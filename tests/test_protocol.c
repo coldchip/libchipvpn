@@ -33,6 +33,8 @@ static void node_init(userspace_node_t *n) {
 	TEST_ASSERT(chipvpn_queue_init(&n->vpn.device.tx_queue, 4));
 	TEST_ASSERT(chipvpn_queue_init(&n->vpn.device.rx_queue, 4));
 	TEST_ASSERT(chipvpn_ratelimit_init(&n->vpn.device.ratelimit));
+	TEST_ASSERT(chipvpn_pubkey_hashtable_init(&n->vpn.device.pubkey_hashtable));
+	TEST_ASSERT(chipvpn_index_hashtable_init(&n->vpn.device.index_hashtable));
 
 	TEST_ASSERT(chipvpn_udp_init(&n->vpn.udp));
 
@@ -44,7 +46,8 @@ static void node_init(userspace_node_t *n) {
 
 static void node_cleanup(userspace_node_t *n) {
 	while(!chipvpn_list_empty(&n->vpn.device.peers)) {
-		chipvpn_peer_t *p = (chipvpn_peer_t *)chipvpn_list_remove(chipvpn_list_begin(&n->vpn.device.peers));
+		chipvpn_peer_t *p = (chipvpn_peer_t *)chipvpn_list_front(&n->vpn.device.peers);
+		chipvpn_device_remove_peer(&n->vpn.device, p);
 		chipvpn_peer_free(p);
 	}
 	free(n->vpn.device.postup);
@@ -52,6 +55,8 @@ static void node_cleanup(userspace_node_t *n) {
 	chipvpn_queue_cleanup(&n->vpn.device.tx_queue);
 	chipvpn_queue_cleanup(&n->vpn.device.rx_queue);
 	chipvpn_ratelimit_cleanup(&n->vpn.device.ratelimit);
+	chipvpn_index_hashtable_cleanup(&n->vpn.device.index_hashtable);
+	chipvpn_pubkey_hashtable_cleanup(&n->vpn.device.pubkey_hashtable);
 	close(n->vpn.device.fd);
 
 	chipvpn_udp_cleanup(&n->vpn.udp);
