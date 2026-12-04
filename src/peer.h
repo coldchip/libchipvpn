@@ -158,8 +158,8 @@ typedef struct chipvpn_peer {
 	chipvpn_list_node_t node;
 
 	/* links into the device's pubkey and index hashtables */
-	chipvpn_pubkey_hashtable_entry_t pubkey_entry;
-	chipvpn_index_hashtable_entry_t indexes[CHIPVPN_PEER_MAX_INDEXES];
+	chipvpn_hashtable_entry_t pubkey_entry;
+	chipvpn_hashtable_entry_t indexes[CHIPVPN_PEER_MAX_INDEXES];
 
 	/* handshake and ephemerals */
 	struct {

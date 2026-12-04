@@ -19,30 +19,37 @@ extern "C"
 
 typedef struct chipvpn_peer chipvpn_peer_t;
 
-/* embedded in the peer, links it into the pubkey hashtable */
-typedef struct {
-	chipvpn_list_node_t node;
-	chipvpn_peer_t *peer;
-	bool linked;
-} chipvpn_pubkey_hashtable_entry_t;
-
-/* embedded in the peer, links one of its indexes into the index hashtable */
-typedef struct {
-	chipvpn_list_node_t node;
-	chipvpn_peer_t *peer;
-	uint32_t index;
-	bool linked;
-} chipvpn_index_hashtable_entry_t;
-
+/* chained hashtable, the entries are embedded in the peer */
 typedef struct {
 	chipvpn_list_t *buckets;
+	uint32_t mask;
+} chipvpn_hashtable_t;
+
+typedef struct {
+	chipvpn_list_node_t node;
+	chipvpn_peer_t *peer;
+	/* the full hash, the bucket is its low bits */
+	uint32_t hash;
+	bool linked;
+} chipvpn_hashtable_entry_t;
+
+/* peers by public key */
+typedef struct {
+	chipvpn_hashtable_t table;
 	/* random key for the bucket hash, so chosen public keys can't be made to land in one bucket */
 	uint8_t key[16];
 } chipvpn_pubkey_hashtable_t;
 
+/* peers by the index of their handshake or sessions, the hash of an index is the index itself */
 typedef struct {
-	chipvpn_list_t *buckets;
+	chipvpn_hashtable_t table;
 } chipvpn_index_hashtable_t;
+
+bool            chipvpn_hashtable_init(chipvpn_hashtable_t *table, unsigned int bits);
+void            chipvpn_hashtable_link(chipvpn_hashtable_t *table, chipvpn_hashtable_entry_t *entry, chipvpn_peer_t *peer, uint32_t hash);
+void            chipvpn_hashtable_unlink(chipvpn_hashtable_entry_t *entry);
+chipvpn_list_t *chipvpn_hashtable_bucket(chipvpn_hashtable_t *table, uint32_t hash);
+void            chipvpn_hashtable_cleanup(chipvpn_hashtable_t *table);
 
 bool            chipvpn_pubkey_hashtable_init(chipvpn_pubkey_hashtable_t *table);
 void            chipvpn_pubkey_hashtable_add(chipvpn_pubkey_hashtable_t *table, chipvpn_peer_t *peer);
