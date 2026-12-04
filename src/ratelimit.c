@@ -7,6 +7,15 @@
 #include "address.h"
 #include "ratelimit.h"
 
+bool chipvpn_ratelimit_init(chipvpn_ratelimit_t *ratelimit) {
+	ratelimit->map = calloc(CHIPVPN_RATELIMIT_SIZE, sizeof(chipvpn_ratelimit_entry_t));
+	if(!ratelimit->map) {
+		return false;
+	}
+
+	return true;
+}
+
 static bool chipvpn_ratelimit_compare(const chipvpn_address_t *a, const chipvpn_address_t *b) {
 	if(a->type != b->type) {
 		return false;
@@ -18,15 +27,6 @@ static bool chipvpn_ratelimit_compare(const chipvpn_address_t *a, const chipvpn_
 	}
 
 	return a->ipv4 == b->ipv4;
-}
-
-bool chipvpn_ratelimit_init(chipvpn_ratelimit_t *ratelimit) {
-	ratelimit->map = calloc(CHIPVPN_RATELIMIT_SIZE, sizeof(chipvpn_ratelimit_entry_t));
-	if(!ratelimit->map) {
-		return false;
-	}
-
-	return true;
 }
 
 uint32_t chipvpn_ratelimit_hash_addr(const chipvpn_address_t *addr) {
