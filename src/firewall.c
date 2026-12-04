@@ -16,7 +16,7 @@ bool chipvpn_firewall_insert(chipvpn_list_t *list, chipvpn_address_t *network) {
 		return false;
 	}
 
-	memcpy(&entry->network, network, sizeof(chipvpn_address_t));
+	memcpy(&entry->network, network, sizeof(*network));
 
 	chipvpn_list_insert(chipvpn_list_end(list), entry);
 

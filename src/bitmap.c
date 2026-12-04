@@ -6,7 +6,7 @@
 
 void chipvpn_bitmap_reset(chipvpn_bitmap_t *window) {
 	window->counter = 0l;
-	memset(window, 0, sizeof(chipvpn_bitmap_t));
+	memset(window, 0, sizeof(*window));
 }
 
 

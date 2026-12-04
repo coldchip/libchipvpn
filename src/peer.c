@@ -21,7 +21,7 @@ chipvpn_peer_t *chipvpn_peer_create() {
 		return NULL;
 	}
 
-	chipvpn_secure_zero(peer, sizeof(chipvpn_peer_t));
+	chipvpn_secure_zero(peer, sizeof(*peer));
 
 	peer->type = PEER_PERMANENT;
 
@@ -300,7 +300,7 @@ void chipvpn_peer_free(chipvpn_peer_t *peer) {
 	chipvpn_firewall_cleanup(&peer->firewall_inbound);
 	chipvpn_firewall_cleanup(&peer->firewall_outbound);
 
-	chipvpn_secure_zero(peer, sizeof(chipvpn_peer_t));
+	chipvpn_secure_zero(peer, sizeof(*peer));
 
 	free(peer);
 }

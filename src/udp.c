@@ -85,13 +85,13 @@ bool chipvpn_udp_bind(chipvpn_udp_t *udp, chipvpn_address_t *address) {
 		}
 		
 		sa6->sin6_port = htons(address->port);
-		len = sizeof(struct sockaddr_in6);
+		len = sizeof(*sa6);
 	} else if(udp->family == AF_INET && address->type == CHIPVPN_ADDRESS_IPV4) {
 		struct sockaddr_in *sa4 = (struct sockaddr_in *)&ss;
 		sa4->sin_family = AF_INET;
 		sa4->sin_addr.s_addr = address->ipv4;
 		sa4->sin_port = htons(address->port);
-		len = sizeof(struct sockaddr_in);
+		len = sizeof(*sa4);
 	} else {
 		return false;
 	}
@@ -163,13 +163,13 @@ static inline bool chipvpn_udp_raw_write(chipvpn_udp_t *udp, chipvpn_queue_entry
 		}
 
 		sa6->sin6_port = htons(entry->address.port);
-		len = sizeof(struct sockaddr_in6);
+		len = sizeof(*sa6);
 	} else if(udp->family == AF_INET && entry->address.type == CHIPVPN_ADDRESS_IPV4) {
 		struct sockaddr_in *sa4 = (struct sockaddr_in *)&ss;
 		sa4->sin_family = AF_INET;
 		sa4->sin_addr.s_addr = entry->address.ipv4;
 		sa4->sin_port = htons(entry->address.port);
-		len = sizeof(struct sockaddr_in);
+		len = sizeof(*sa4);
 	} else {
 		/* drop unsendable packet */
 		entry->size = 0u;

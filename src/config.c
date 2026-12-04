@@ -115,7 +115,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 				CPU_ZERO(&set);
 				CPU_SET(cpu, &set);
 
-				if(sched_setaffinity(0, sizeof(cpu_set_t), &set) != 0) {
+				if(sched_setaffinity(0, sizeof(set), &set) != 0) {
 					LOG_FATAL("failed to set cpu affinity [%i]", cpu);
 					return;
 				}

@@ -116,8 +116,11 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_peer_t *peer = NULL;
 				uint8_t static_public[CURVE25519_KEY_SIZE];
 
+				/* check if it is overloaded */
+				bool overloaded = chipvpn_device_overloaded();
+
 				/* process auth packet */
-				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, &address, chipvpn_device_overloaded(), static_public);
+				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, &address, overloaded, static_public);
 				if(status != CHIPVPN_NOISE_OK) {
 					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
@@ -140,8 +143,11 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 
 				chipvpn_peer_t *peer = NULL;
 
+				/* check if it is overloaded */
+				bool overloaded = chipvpn_device_overloaded();
+
 				/* process auth reply packet */
-				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet, &address, chipvpn_device_overloaded());
+				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet, &address, overloaded);
 				if(status != CHIPVPN_NOISE_OK) {
 					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
@@ -175,11 +181,11 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 					continue;
 				}
 
-				chipvpn_packet_data_t *packet       = (chipvpn_packet_data_t*)buffer;
-				uint32_t               session_id   = le32toh(packet->session);
-				uint64_t               counter      = le64toh(packet->counter);
-				uint8_t               *payload      = packet->payload;
-				size_t                 payload_size = CHACHA20_POLY1305_DEC_LEN(r - sizeof(chipvpn_packet_data_t));
+				chipvpn_packet_data_t *header       = (chipvpn_packet_data_t*)buffer;
+				uint32_t               session_id   = le32toh(header->session);
+				uint64_t               counter      = le64toh(header->counter);
+				uint8_t               *payload      = header->payload;
+				size_t                 payload_size = CHACHA20_POLY1305_DEC_LEN(r - sizeof(*header));
 				uint8_t               *mac          = buffer + CHACHA20_POLY1305_DEC_LEN(r);
 
 				chipvpn_peer_session_t *session = NULL;

@@ -7,6 +7,14 @@
 #include "chacha20poly1305.h"
 #include "peer.h"
 
+void chipvpn_noise_concat(uint8_t *hash, const uint8_t *src, size_t size) {
+	blake2s_ctx ctx;
+	blake2s_init(&ctx, BLAKE2S_HASH_SIZE, NULL, 0);
+	blake2s_update(&ctx, hash, BLAKE2S_HASH_SIZE);
+	blake2s_update(&ctx, src, size);
+	blake2s_final(&ctx, hash);
+}
+
 void chipvpn_noise_init(uint8_t *chain_key, uint8_t *hash_key, const uint8_t *peer_pub) {
 	static const char protocol[]   = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
 	static const char identifier[] = "WireGuard v1 zx2c4 Jason@zx2c4.com";
@@ -14,8 +22,8 @@ void chipvpn_noise_init(uint8_t *chain_key, uint8_t *hash_key, const uint8_t *pe
 	blake2s(chain_key, BLAKE2S_HASH_SIZE, NULL, 0, protocol, sizeof(protocol) - 1);
 	memcpy(hash_key, chain_key, BLAKE2S_HASH_SIZE);
 
-	chipvpn_blake2s_concat(hash_key, (const uint8_t*)identifier, sizeof(identifier) - 1);
-	chipvpn_blake2s_concat(hash_key, peer_pub, CURVE25519_KEY_SIZE);
+	chipvpn_noise_concat(hash_key, (const uint8_t*)identifier, sizeof(identifier) - 1);
+	chipvpn_noise_concat(hash_key, peer_pub, CURVE25519_KEY_SIZE);
 }
 
 bool chipvpn_noise_generate_keypair(uint8_t *public_key, uint8_t *private_key) {
@@ -31,7 +39,7 @@ bool chipvpn_noise_generate_keypair(uint8_t *public_key, uint8_t *private_key) {
 	return curve25519(public_key, private_key, basepoint);
 }
 
-static bool chipvpn_noise_compute_cookie(chipvpn_device_t *device, uint8_t *cookie, chipvpn_address_t *address) {
+bool chipvpn_noise_compute_cookie(chipvpn_device_t *device, uint8_t *cookie, chipvpn_address_t *address) {
 	blake2s_ctx ctx;
 
 	/* rotate secret every CHIPVPN_COOKIE_MAX_AGE, so old cookies stop working */
@@ -55,6 +63,17 @@ static bool chipvpn_noise_compute_cookie(chipvpn_device_t *device, uint8_t *cook
 	blake2s_final(&ctx, cookie);
 
 	return true;
+}
+
+void chipvpn_noise_cookie_key(uint8_t *key, const uint8_t *peer_pub) {
+	static const char label[] = "cookie--";
+
+	blake2s_ctx ctx;
+
+	blake2s_init(&ctx, CHACHA20_KEY_SIZE, NULL, 0);
+	blake2s_update(&ctx, label, sizeof(label) - 1);
+	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
+	blake2s_final(&ctx, key);
 }
 
 void chipvpn_noise_compute_mac1(const void *packet, size_t size, uint8_t *mac1, const uint8_t *peer_pub) {
@@ -107,17 +126,6 @@ int chipvpn_noise_verify_macs(chipvpn_device_t *device, const void *packet, size
 	return CHIPVPN_NOISE_OK;
 }
 
-static void chipvpn_noise_cookie_key(uint8_t *key, const uint8_t *peer_pub) {
-	static const char label[] = "cookie--";
-
-	blake2s_ctx ctx;
-
-	blake2s_init(&ctx, CHACHA20_KEY_SIZE, NULL, 0);
-	blake2s_update(&ctx, label, sizeof(label) - 1);
-	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
-	blake2s_final(&ctx, key);
-}
-
 bool chipvpn_noise_encrypt_and_mix(uint8_t *hash_key, const uint8_t *cipher_key, uint8_t *data, size_t size, uint8_t *mac) {
 	blake2s_ctx ctx;
 
@@ -153,14 +161,6 @@ bool chipvpn_noise_decrypt_and_mix(uint8_t *hash_key, const uint8_t *cipher_key,
 	blake2s_final(&ctx, hash_key);
 
 	return true;
-}
-
-void chipvpn_blake2s_concat(uint8_t *hash, const uint8_t *src, size_t size) {
-	blake2s_ctx ctx;
-	blake2s_init(&ctx, BLAKE2S_HASH_SIZE, NULL, 0);
-	blake2s_update(&ctx, hash, BLAKE2S_HASH_SIZE);
-	blake2s_update(&ctx, src, size);
-	blake2s_final(&ctx, hash);
 }
 
 void chipvpn_noise_kdf(uint8_t *t1, uint8_t *t2, uint8_t *t3, const uint8_t *chain_key, const uint8_t *data, size_t size) {
@@ -214,7 +214,7 @@ int chipvpn_noise_produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer
 	}
 	memcpy(packet->ephemeral_public, ephemeral_public, sizeof(ephemeral_public));
 	chipvpn_noise_kdf1(chain_key, chain_key, ephemeral_public, sizeof(ephemeral_public));
-	chipvpn_blake2s_concat(hash_key, ephemeral_public, sizeof(ephemeral_public));
+	chipvpn_noise_concat(hash_key, ephemeral_public, sizeof(ephemeral_public));
 
 	/* es */
 	if(!curve25519(dh, ephemeral_private, peer->config.static_public)) {
@@ -252,7 +252,7 @@ int chipvpn_noise_produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer
 	memcpy(peer->handshake.chain_key,         chain_key,         sizeof(chain_key));
 	memcpy(peer->handshake.hash_key,          hash_key,          sizeof(hash_key));
 	memcpy(peer->handshake.ephemeral_private, ephemeral_private, sizeof(ephemeral_private));
-	memcpy(peer->cookie.mac1, packet->mac1, sizeof(packet->mac1));
+	memcpy(peer->cookie.mac1,                 packet->mac1,      sizeof(packet->mac1));
 
 	peer->cookie.has_mac1      = true;
 	peer->handshake.inbound_id = inbound_id;
@@ -280,7 +280,7 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 
 	/* e */
 	chipvpn_noise_kdf1(chain_key, chain_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
-	chipvpn_blake2s_concat(hash_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
+	chipvpn_noise_concat(hash_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
 
 	/* es */
 	if(!curve25519(dh, device->static_private, packet->ephemeral_public)) {
@@ -322,7 +322,7 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 		return CHIPVPN_NOISE_ERR_RNG;
 	}
 	chipvpn_noise_kdf1(chain_key, chain_key, ephemeral_public, sizeof(ephemeral_public));
-	chipvpn_blake2s_concat(hash_key, ephemeral_public, sizeof(ephemeral_public));
+	chipvpn_noise_concat(hash_key, ephemeral_public, sizeof(ephemeral_public));
 
 	/* ee */
 	if(!curve25519(dh, ephemeral_private, packet->ephemeral_public)) {
@@ -376,7 +376,7 @@ int chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, 
 
 	/* psk & empty payload */
 	chipvpn_noise_kdf3(chain_key, tau, key, chain_key, peer->config.psk, sizeof(peer->config.psk));
-	chipvpn_blake2s_concat(hash_key, tau, sizeof(tau));
+	chipvpn_noise_concat(hash_key, tau, sizeof(tau));
 
 	if(!chipvpn_noise_encrypt_and_mix(hash_key, key, empty, 0, packet->empty_mac)) {
 		return CHIPVPN_NOISE_ERR_AEAD;
@@ -390,8 +390,8 @@ int chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, 
 	chipvpn_noise_compute_mac2(packet, offsetof(chipvpn_packet_auth_reply_t, mac2), packet->mac2, cookie);
 
 	/* commit states */
-	memcpy(peer->cookie.mac1, packet->mac1, sizeof(packet->mac1));
-	memcpy(peer->handshake.chain_key, chain_key, sizeof(chain_key));
+	memcpy(peer->handshake.chain_key, chain_key,    sizeof(chain_key));
+	memcpy(peer->cookie.mac1,         packet->mac1, sizeof(packet->mac1));
 
 	peer->cookie.has_mac1      = true;
 	peer->handshake.inbound_id = inbound_id;
@@ -423,7 +423,7 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 
 	/* e */
 	chipvpn_noise_kdf1(chain_key, chain_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
-	chipvpn_blake2s_concat(hash_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
+	chipvpn_noise_concat(hash_key, packet->ephemeral_public, sizeof(packet->ephemeral_public));
 
 	/* ee */
 	if(!curve25519(dh, peer->handshake.ephemeral_private, packet->ephemeral_public)) {
@@ -439,7 +439,7 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 
 	/* psk & empty payload */
 	chipvpn_noise_kdf3(chain_key, tau, key, chain_key, peer->config.psk, sizeof(peer->config.psk));
-	chipvpn_blake2s_concat(hash_key, tau, sizeof(tau));
+	chipvpn_noise_concat(hash_key, tau, sizeof(tau));
 
 	if(!chipvpn_noise_decrypt_and_mix(hash_key, key, empty, 0, packet->empty_mac)) {
 		return CHIPVPN_NOISE_ERR_AEAD;
