@@ -31,7 +31,7 @@ bool           chipvpn_noise_generate_keypair(uint8_t *public_key, uint8_t *priv
 bool           chipvpn_noise_compute_cookie(chipvpn_device_t *device, uint8_t *cookie, chipvpn_address_t *address);
 void           chipvpn_noise_cookie_key(uint8_t *key, const uint8_t *peer_pub);
 void           chipvpn_noise_compute_mac1(const void *packet, size_t size, uint8_t *mac1, const uint8_t *peer_pub);
-void           chipvpn_noise_compute_mac2(const void *packet, size_t size, uint8_t *mac1, const uint8_t *peer_pub);
+void           chipvpn_noise_compute_mac2(const void *packet, size_t size, uint8_t *mac2, const uint8_t *cookie);
 int            chipvpn_noise_verify_macs(chipvpn_device_t *device, const void *packet, size_t mac1_offset, const uint8_t *mac1, const uint8_t *mac2, chipvpn_address_t *address, bool overloaded);
 bool           chipvpn_noise_encrypt_and_mix(uint8_t *hash_key, const uint8_t *cipher_key, uint8_t *data, size_t size, uint8_t *mac);
 bool           chipvpn_noise_decrypt_and_mix(uint8_t *hash_key, const uint8_t *cipher_key, uint8_t *data, size_t size, const uint8_t *mac);
