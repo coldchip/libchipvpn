@@ -69,7 +69,7 @@ void chipvpn_noise_label_key(uint8_t *key, const char *label, const uint8_t *pee
 	blake2s_ctx ctx;
 
 	blake2s_init(&ctx, BLAKE2S_HASH_SIZE, NULL, 0);
-	blake2s_update(&ctx, label, 8);
+	blake2s_update(&ctx, label, strlen(label));
 	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
 	blake2s_final(&ctx, key);
 }

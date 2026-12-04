@@ -13,7 +13,7 @@ bool chipvpn_queue_init(chipvpn_queue_t *queue, size_t queue_size) {
 	queue->size = 0;
 	queue->total_size = queue_size;
 
-	queue->pool = malloc(queue_size * sizeof(chipvpn_queue_entry_t));
+	queue->pool = calloc(queue_size, sizeof(chipvpn_queue_entry_t));
 	if(!queue->pool) {
 		return false;
 	}

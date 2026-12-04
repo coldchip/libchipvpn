@@ -9,6 +9,7 @@ extern "C"
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/select.h>
+#include "ratelimit.h"
 
 #include "device.h"
 #include "udp.h"
@@ -17,9 +18,10 @@ extern "C"
 #define CHIPVPN_VERSION 300081ULL
 
 typedef struct {
-	chipvpn_device_t device;
-	chipvpn_udp_t    udp;
-	chipvpn_ipc_t    ipc;
+	chipvpn_device_t     device;
+	chipvpn_udp_t        udp;
+	chipvpn_ipc_t        ipc;
+	chipvpn_ratelimit_t  ratelimit;
 } chipvpn_t;
 
 bool           chipvpn_init(chipvpn_t *vpn, int ipc_fd);
