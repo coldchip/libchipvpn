@@ -18,6 +18,19 @@ extern "C"
 #define CHIPVPN_OVERLOAD_RATE    100U
 #define CHIPVPN_OVERLOAD_TIMEOUT 1000ULL
 
+/* cookie timers (wireguard compliant) */
+#define CHIPVPN_COOKIE_MAX_AGE   120000ULL
+#define CHIPVPN_COOKIE_LATENCY   5000ULL
+
+/* cookie timer logic */
+#define COOKIE_NEXT_STALE(cookie) ((cookie)->last_created + CHIPVPN_COOKIE_MAX_AGE - CHIPVPN_COOKIE_LATENCY)
+
+/* cookie predicate */
+#define COOKIE_FRESH(cookie) ( \
+	GTEQ(chipvpn_get_tick(), (cookie)->last_created) && \
+	LT(chipvpn_get_tick(), COOKIE_NEXT_STALE(cookie)) \
+)
+
 enum {
 	CHIPVPN_COOKIE_OK = 0,
 	CHIPVPN_COOKIE_ERR_RNG,

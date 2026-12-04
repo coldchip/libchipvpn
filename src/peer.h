@@ -20,15 +20,13 @@ extern "C"
 #include "blake2s.h"
 #include "util.h"
 
-/* timers (wireguard compliant) */
+/* peer timers (wireguard compliant) */
 #define CHIPVPN_REKEY_AFTER_TIME     120000ULL
 #define CHIPVPN_REJECT_AFTER_TIME    180000ULL
 #define CHIPVPN_KEEPALIVE_TIMEOUT    10000ULL
 #define CHIPVPN_REKEY_TIMEOUT        5000ULL
 #define CHIPVPN_PERSISTENT_KEEPALIVE 20000ULL
 #define CHIPVPN_EPHEMERAL_EXPIRY     60000ULL
-#define CHIPVPN_COOKIE_MAX_AGE       120000ULL
-#define CHIPVPN_COOKIE_LATENCY       5000ULL
 
 /* session timer logic */
 #define SESSION_NEXT_STALE(session)    ((session)->last_created + CHIPVPN_REKEY_AFTER_TIME)
@@ -42,14 +40,6 @@ extern "C"
 #define SESSION_FRESH(session) ( \
 	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
 	LT(chipvpn_get_tick(), SESSION_NEXT_STALE(session)) \
-)
-
-/* cookie timer logic */
-#define COOKIE_NEXT_STALE(cookie) ((cookie)->last_created + CHIPVPN_COOKIE_MAX_AGE - CHIPVPN_COOKIE_LATENCY)
-
-#define COOKIE_FRESH(cookie) ( \
-	GTEQ(chipvpn_get_tick(), (cookie)->last_created) && \
-	LT(chipvpn_get_tick(), COOKIE_NEXT_STALE(cookie)) \
 )
 
 /* peer timer logic */
