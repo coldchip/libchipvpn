@@ -18,6 +18,7 @@ extern "C"
 #include <netinet/in.h>
 #include <net/if.h>
 #include "queue.h"
+#include "ratelimit.h"
 
 #ifdef __linux__
 #define IFF_TUN 0x0001
@@ -52,6 +53,8 @@ typedef struct {
 
 	chipvpn_queue_t tx_queue;
 	chipvpn_queue_t rx_queue;
+
+	chipvpn_ratelimit_t ratelimit;
 
 	char *postup;
 	char *postdown;

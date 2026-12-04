@@ -59,6 +59,14 @@ bool chipvpn_device_init(chipvpn_device_t *device) {
 		return false;
 	}
 
+	/* init ratelimit */
+	if(!chipvpn_ratelimit_init(&device->ratelimit)) {
+		chipvpn_queue_cleanup(&device->tx_queue);
+		chipvpn_queue_cleanup(&device->rx_queue);
+		close(fd);
+		return false;
+	}
+
 	return true;
 }
 
@@ -501,6 +509,8 @@ void chipvpn_device_cleanup(chipvpn_device_t *device) {
 	}
 
 	chipvpn_device_set_disabled(device);
+
+	chipvpn_ratelimit_cleanup(&device->ratelimit);
 
 	chipvpn_queue_cleanup(&device->tx_queue);
 	chipvpn_queue_cleanup(&device->rx_queue);

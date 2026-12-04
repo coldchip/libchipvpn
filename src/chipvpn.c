@@ -40,13 +40,6 @@ bool chipvpn_init(chipvpn_t *vpn, int ipc_fd) {
 		return false;
 	}
 
-	/* init ratelimit */
-	if(!chipvpn_ratelimit_init(&vpn->ratelimit)) {
-		LOG_ERR("failed to initialize chipvpn rate limiter\n");
-		return false;
-	}
-
-
 	return true;
 }
 
@@ -118,11 +111,6 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 					continue;
 				}
 
-				/* check if it is a spam */
-				if(!chipvpn_ratelimit_match(&vpn->ratelimit, &address)) {
-					continue;
-				}
-
 				chipvpn_packet_auth_t *packet = (chipvpn_packet_auth_t*)buffer;
 
 				chipvpn_peer_t *peer = NULL;
@@ -148,11 +136,6 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 			break;
 			case CHIPVPN_PACKET_AUTH_REPLY: {
 				if(r != sizeof(chipvpn_packet_auth_reply_t)) {
-					continue;
-				}
-
-				/* check if it is a spam */
-				if(!chipvpn_ratelimit_match(&vpn->ratelimit, &address)) {
 					continue;
 				}
 
@@ -375,8 +358,6 @@ void chipvpn_service(chipvpn_t *vpn) {
 }
 
 void chipvpn_cleanup(chipvpn_t *vpn) {
-	chipvpn_ratelimit_cleanup(&vpn->ratelimit);
-
 	chipvpn_device_cleanup(&vpn->device);
 	chipvpn_udp_cleanup(&vpn->udp);
 	chipvpn_ipc_cleanup(&vpn->ipc);

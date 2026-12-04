@@ -44,6 +44,9 @@ static void fixture_init(handshake_fixture_t *fx) {
 	TEST_ASSERT(chipvpn_device_set_private_key(&fx->c_dev, c_priv_b64));
 	TEST_ASSERT(chipvpn_device_set_private_key(&fx->s_dev, s_priv_b64));
 
+	TEST_ASSERT(chipvpn_ratelimit_init(&fx->c_dev.ratelimit));
+	TEST_ASSERT(chipvpn_ratelimit_init(&fx->s_dev.ratelimit));
+
 	fx->p_on_c = chipvpn_peer_create();
 	fx->p_on_s = chipvpn_peer_create();
 	TEST_ASSERT(fx->p_on_c && fx->p_on_s);
@@ -63,6 +66,8 @@ static void fixture_init(handshake_fixture_t *fx) {
 static void fixture_cleanup(handshake_fixture_t *fx) {
 	chipvpn_peer_free(fx->p_on_c);
 	chipvpn_peer_free(fx->p_on_s);
+	chipvpn_ratelimit_cleanup(&fx->c_dev.ratelimit);
+	chipvpn_ratelimit_cleanup(&fx->s_dev.ratelimit);
 }
 
 static void test_normal_handshake_and_psk(void) {

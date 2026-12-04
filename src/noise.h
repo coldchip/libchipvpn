@@ -22,7 +22,8 @@ enum {
 	CHIPVPN_NOISE_ERR_AEAD,
 	CHIPVPN_NOISE_ERR_TIMESTAMP,
 	CHIPVPN_NOISE_ERR_LOOKUP,
-	CHIPVPN_NOISE_ERR_COOKIE
+	CHIPVPN_NOISE_ERR_COOKIE,
+	CHIPVPN_NOISE_ERR_RATELIMIT
 };
 
 void           chipvpn_noise_concat(uint8_t *hash, const uint8_t *src, size_t size);

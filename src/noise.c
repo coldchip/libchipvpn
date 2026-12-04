@@ -2,6 +2,7 @@
 #include <endian.h>
 #include "noise.h"
 #include "packet.h"
+#include "ratelimit.h"
 #include "util.h"
 #include "blake2s.h"
 #include "chacha20poly1305.h"
@@ -113,6 +114,14 @@ int chipvpn_noise_verify_macs(chipvpn_device_t *device, const void *packet, size
 
 	if(chipvpn_secure_memcmp(mac2, computed_mac2, sizeof(computed_mac2)) != 0) {
 		return CHIPVPN_NOISE_ERR_COOKIE;
+	}
+
+	/* 
+	 * the valid cookie proves the source can receive at its address, so a
+	 * per-source limit can't be drained by spoofed packets 
+	*/
+	if(!chipvpn_ratelimit_match(&device->ratelimit, address)) {
+		return CHIPVPN_NOISE_ERR_RATELIMIT;
 	}
 
 	return CHIPVPN_NOISE_OK;
