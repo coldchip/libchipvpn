@@ -121,6 +121,12 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 
 				/* process auth packet */
 				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, &address, overloaded, static_public);
+
+				/* only count towards overload if it passed mac1, so spoofed junk can't trip it */
+				if(status != CHIPVPN_NOISE_ERR_MAC) {
+					chipvpn_device_count_handshake();
+				}
+
 				if(status != CHIPVPN_NOISE_OK) {
 					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
@@ -148,6 +154,12 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 
 				/* process auth reply packet */
 				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet, &address, overloaded);
+
+				/* only count towards overload if it passed mac1, so spoofed junk can't trip it */
+				if(status != CHIPVPN_NOISE_ERR_MAC) {
+					chipvpn_device_count_handshake();
+				}
+
 				if(status != CHIPVPN_NOISE_OK) {
 					if(status == CHIPVPN_NOISE_ERR_COOKIE) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);

@@ -189,24 +189,27 @@ void chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	}
 }
 
-bool chipvpn_device_overloaded() {
-	static uint64_t last_window     = 0ULL;
-	static uint32_t handshakes      = 0U;
-	static uint64_t last_overloaded = 0ULL;
+/* process-wide handshake load, used to decide when to demand cookies */
+static uint64_t chipvpn_overload_window     = 0ULL;
+static uint32_t chipvpn_overload_handshakes = 0U;
+static uint64_t chipvpn_overload_last       = 0ULL;
 
+void chipvpn_device_count_handshake() {
 	/* count how many handshakes in 1 second windows */
-	if(GTEQ(chipvpn_get_tick(), last_window + 1000ULL)) {
-		last_window = chipvpn_get_tick();
-		handshakes  = 0U;
+	if(GTEQ(chipvpn_get_tick(), chipvpn_overload_window + 1000ULL)) {
+		chipvpn_overload_window     = chipvpn_get_tick();
+		chipvpn_overload_handshakes = 0U;
 	}
 
 	/* too many handshakes this window */
-	if(++handshakes > CHIPVPN_OVERLOAD_RATE) {
-		last_overloaded = chipvpn_get_tick();
+	if(++chipvpn_overload_handshakes > CHIPVPN_OVERLOAD_RATE) {
+		chipvpn_overload_last = chipvpn_get_tick();
 	}
+}
 
+bool chipvpn_device_overloaded() {
 	/* stay overloaded until the rate has been normal for CHIPVPN_OVERLOAD_TIMEOUT */
-	return LT(chipvpn_get_tick(), last_overloaded + CHIPVPN_OVERLOAD_TIMEOUT);
+	return LT(chipvpn_get_tick(), chipvpn_overload_last + CHIPVPN_OVERLOAD_TIMEOUT);
 }
 
 bool chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, uint32_t receiver_index, const uint8_t *mac1, chipvpn_address_t *address) {

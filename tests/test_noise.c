@@ -251,12 +251,66 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	fixture_cleanup(&fx);
 }
 
+static void test_ratelimit_spoof_and_drain(void) {
+	handshake_fixture_t fx;
+	fixture_init(&fx);
+
+	chipvpn_peer_t *out = NULL;
+	chipvpn_packet_auth_t auth;
+	chipvpn_packet_cookie_t cpkt;
+
+	/* a spoofed junk flood under the victim's address fails mac1 and never reaches
+	 * the limiter, so it cannot drain the victim's bucket */
+	chipvpn_packet_auth_t junk;
+	memset(&junk, 0x41, sizeof(junk));
+	junk.type = CHIPVPN_PACKET_AUTH;
+	for(int i = 0; i < 100; i++) {
+		TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &junk, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_MAC);
+	}
+
+	/* the client proves its address with a cookie */
+	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(chipvpn_noise_produce_cookie(&fx.s_dev, &cpkt, le32toh(auth.sender_index), auth.mac1, &fx.c_addr) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_cookie(&fx.c_dev, &out, &cpkt) == CHIPVPN_NOISE_OK);
+
+	/* cookie-valid handshakes from one source drain MAX_TOKENS, then get rate-limited.
+	 * the victim still gets its full allowance despite the earlier spoof flood. */
+	int passed = 0, limited = 0;
+	for(uint32_t i = 0; i < CHIPVPN_RATELIMIT_MAX_TOKENS + 2; i++) {
+		TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
+		int s = chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL);
+		if(s == CHIPVPN_NOISE_ERR_RATELIMIT) {
+			limited++;
+		} else {
+			passed++; /* OK or ERR_TIMESTAMP: got past the limiter */
+		}
+	}
+	TEST_ASSERT(passed == (int)CHIPVPN_RATELIMIT_MAX_TOKENS);
+	TEST_ASSERT(limited == 2);
+
+	/* one refill interval later a token is available again */
+	mock_tick += CHIPVPN_RATELIMIT_REFILL_MS;
+	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) != CHIPVPN_NOISE_ERR_RATELIMIT);
+
+	fixture_cleanup(&fx);
+}
+
 static void test_overload_detector_and_session_timers(void) {
 	mock_tick += 5000ULL;
 
-	for(uint32_t i = 0; i < CHIPVPN_OVERLOAD_RATE; i++) {
+	/* overloaded() is a pure read now: polling it never trips overload */
+	for(uint32_t i = 0; i < CHIPVPN_OVERLOAD_RATE * 2; i++) {
 		TEST_ASSERT(!chipvpn_device_overloaded());
 	}
+
+	/* only counted handshakes trip it, once the rate is exceeded */
+	for(uint32_t i = 0; i < CHIPVPN_OVERLOAD_RATE; i++) {
+		chipvpn_device_count_handshake();
+		TEST_ASSERT(!chipvpn_device_overloaded());
+	}
+	chipvpn_device_count_handshake();
 	TEST_ASSERT(chipvpn_device_overloaded());
 
 	mock_tick += 500ULL;
@@ -405,6 +459,7 @@ int main(void) {
 	TEST_RUN(test_cookie_challenge_and_replay_guard);
 	TEST_RUN(test_ipv6_cookie_binding);
 	TEST_RUN(test_bidirectional_auth_reply_cookie_and_expiry);
+	TEST_RUN(test_ratelimit_spoof_and_drain);
 	TEST_RUN(test_overload_detector_and_session_timers);
 	TEST_RUN(test_session_rotation_prev_current_next);
 	TEST_RUN(test_simultaneous_initiation_glare);
