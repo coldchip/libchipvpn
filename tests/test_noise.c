@@ -89,22 +89,24 @@ static void test_normal_handshake_and_psk(void) {
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(fx.p_on_c->cookie.has_mac1);
 
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(out == fx.p_on_s);
 
 	/* timestamp replay of identical AUTH must be rejected */
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_ERR_TIMESTAMP);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_ERR_TIMESTAMP);
 
 	TEST_ASSERT(chipvpn_noise_produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
 	chipvpn_noise_begin_session(fx.p_on_s, false);
 	TEST_ASSERT(fx.p_on_s->cookie.has_mac1);
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.c_dev, &reply, sizeof(reply)));
 
 	/* wrong PSK on initiator must fail AUTH_REPLY AEAD */
 	fx.p_on_c->config.psk[0] ^= 0xFF;
-	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply, &fx.s_addr, false) == CHIPVPN_NOISE_ERR_AEAD);
+	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply) == CHIPVPN_NOISE_ERR_AEAD);
 	fx.p_on_c->config.psk[0] ^= 0xFF;
 
-	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply, &fx.s_addr, false) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply) == CHIPVPN_NOISE_OK);
 	chipvpn_noise_begin_session(fx.p_on_c, true);
 	chipvpn_peer_session_promote(fx.p_on_c);
 	chipvpn_peer_session_promote(fx.p_on_s);
@@ -128,7 +130,7 @@ static void test_unknown_peer_lookup_outputs_pubkey(void) {
 	chipvpn_peer_t *out = NULL;
 
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, extracted_pub) == CHIPVPN_NOISE_ERR_LOOKUP);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, extracted_pub) == CHIPVPN_NOISE_ERR_LOOKUP);
 	TEST_ASSERT(memcmp(extracted_pub, fx.c_dev.static_public, CURVE25519_KEY_SIZE) == 0);
 
 	fixture_cleanup(&fx);
@@ -144,13 +146,14 @@ static void test_cookie_challenge_and_replay_guard(void) {
 
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
 
-	/* tampered mac1 drops silently even when overloaded */
+	/* tampered mac1 is rejected before anything else */
 	auth.mac1[0] ^= 0x01;
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_MAC);
+	TEST_ASSERT(!chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
 	auth.mac1[0] ^= 0x01;
 
-	/* overloaded responder demands cookie */
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
+	/* overloaded responder demands cookie: mac1 passes, mac2 doesn't */
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
 	TEST_ASSERT(chipvpn_noise_produce_cookie(&fx.s_dev, &cpkt, le32toh(auth.sender_index), auth.mac1, &fx.c_addr) == CHIPVPN_NOISE_OK);
 
 	/* tampered cookie reply must fail without disarming has_mac1 */
@@ -169,11 +172,13 @@ static void test_cookie_challenge_and_replay_guard(void) {
 	usleep(1500);
 	mock_tick += 5000ULL;
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
+	TEST_ASSERT(chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 
 	/* cookie bound to IP:port must fail if source port changes */
 	fx.c_addr.port = 49999;
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
 
 	fixture_cleanup(&fx);
 }
@@ -193,7 +198,7 @@ static void test_ipv6_cookie_binding(void) {
 	chipvpn_peer_t *out = NULL;
 
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &v6_a, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &v6_a));
 	TEST_ASSERT(chipvpn_noise_produce_cookie(&fx.s_dev, &cpkt, le32toh(auth.sender_index), auth.mac1, &v6_a) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_consume_cookie(&fx.c_dev, &out, &cpkt) == CHIPVPN_NOISE_OK);
 
@@ -202,8 +207,9 @@ static void test_ipv6_cookie_binding(void) {
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
 
 	/* different IPv6 source address rejected; original IPv6 address accepted */
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &v6_b, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &v6_a, true, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &v6_b));
+	TEST_ASSERT(chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &v6_a));
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 
 	fixture_cleanup(&fx);
 }
@@ -218,12 +224,13 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	chipvpn_peer_t *out = NULL;
 
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
 	chipvpn_noise_begin_session(fx.p_on_s, false);
 
 	/* overloaded initiator challenges AUTH_REPLY */
-	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply, &fx.s_addr, true) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.c_dev, &reply, sizeof(reply)));
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.c_dev, &reply, sizeof(reply), &fx.s_addr));
 	TEST_ASSERT(chipvpn_noise_produce_cookie(&fx.c_dev, &cpkt, le32toh(reply.sender_index), reply.mac1, &fx.s_addr) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_consume_cookie(&fx.s_dev, &out, &cpkt) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(COOKIE_FRESH(&fx.p_on_s->cookie));
@@ -232,10 +239,11 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	usleep(1500);
 	mock_tick += 5000ULL;
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
 	chipvpn_noise_begin_session(fx.p_on_s, false);
-	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply, &fx.s_addr, true) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_check_mac2(&fx.c_dev, &reply, sizeof(reply), &fx.s_addr));
+	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply) == CHIPVPN_NOISE_OK);
 
 	/* advance simulated clock past COOKIE_NEXT_STALE (115s) -> cookie expires */
 	mock_tick += CHIPVPN_COOKIE_MAX_AGE;
@@ -244,9 +252,9 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	/* advance past secret rotation (120s) on initiator -> old mac2 rejected */
 	usleep(1500);
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply, &fx.s_addr, true) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.c_dev, &reply, sizeof(reply), &fx.s_addr));
 
 	fixture_cleanup(&fx);
 }
@@ -259,18 +267,19 @@ static void test_ratelimit_spoof_and_drain(void) {
 	chipvpn_packet_auth_t auth;
 	chipvpn_packet_cookie_t cpkt;
 
-	/* a spoofed junk flood under the victim's address fails mac1 and never reaches
-	 * the limiter, so it cannot drain the victim's bucket */
+	/* a spoofed junk flood under the victim's address fails mac1, so the receive
+	 * path drops it before the limiter and it cannot drain the victim's bucket */
 	chipvpn_packet_auth_t junk;
 	memset(&junk, 0x41, sizeof(junk));
 	junk.type = CHIPVPN_PACKET_AUTH;
 	for(int i = 0; i < 100; i++) {
-		TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &junk, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_MAC);
+		TEST_ASSERT(!chipvpn_noise_check_mac1(&fx.s_dev, &junk, sizeof(junk)));
 	}
 
 	/* the client proves its address with a cookie */
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) == CHIPVPN_NOISE_ERR_COOKIE);
+	TEST_ASSERT(chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
+	TEST_ASSERT(!chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
 	TEST_ASSERT(chipvpn_noise_produce_cookie(&fx.s_dev, &cpkt, le32toh(auth.sender_index), auth.mac1, &fx.c_addr) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_consume_cookie(&fx.c_dev, &out, &cpkt) == CHIPVPN_NOISE_OK);
 
@@ -279,11 +288,12 @@ static void test_ratelimit_spoof_and_drain(void) {
 	int passed = 0, limited = 0;
 	for(uint32_t i = 0; i < CHIPVPN_RATELIMIT_MAX_TOKENS + 2; i++) {
 		TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-		int s = chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL);
-		if(s == CHIPVPN_NOISE_ERR_RATELIMIT) {
-			limited++;
+		TEST_ASSERT(chipvpn_noise_check_mac1(&fx.s_dev, &auth, sizeof(auth)));
+		TEST_ASSERT(chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
+		if(chipvpn_ratelimit_match(&fx.s_dev.ratelimit, &fx.c_addr)) {
+			passed++;
 		} else {
-			passed++; /* OK or ERR_TIMESTAMP: got past the limiter */
+			limited++;
 		}
 	}
 	TEST_ASSERT(passed == (int)CHIPVPN_RATELIMIT_MAX_TOKENS);
@@ -292,7 +302,8 @@ static void test_ratelimit_spoof_and_drain(void) {
 	/* one refill interval later a token is available again */
 	mock_tick += CHIPVPN_RATELIMIT_REFILL_MS;
 	TEST_ASSERT(chipvpn_noise_produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, &fx.c_addr, true, NULL) != CHIPVPN_NOISE_ERR_RATELIMIT);
+	TEST_ASSERT(chipvpn_noise_check_mac2(&fx.s_dev, &auth, sizeof(auth), &fx.c_addr));
+	TEST_ASSERT(chipvpn_ratelimit_match(&fx.s_dev.ratelimit, &fx.c_addr));
 
 	fixture_cleanup(&fx);
 }
@@ -383,7 +394,7 @@ static void test_simultaneous_initiation_glare(void) {
 	TEST_ASSERT(fx.p_on_s->cookie.has_mac1);
 
 	/* s_dev receives c_auth -> replaces s_dev's pending initiator handshake and clears stale has_mac1 */
-	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &c_auth, &fx.c_addr, false, NULL) == CHIPVPN_NOISE_OK);
+	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &c_auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(!fx.p_on_s->cookie.has_mac1);
 	TEST_ASSERT(fx.p_on_s->handshake.inbound_id == 0U);
 	TEST_ASSERT(fx.p_on_s->handshake.outbound_id == le32toh(c_auth.sender_index));

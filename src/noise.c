@@ -2,7 +2,6 @@
 #include <endian.h>
 #include "noise.h"
 #include "packet.h"
-#include "ratelimit.h"
 #include "util.h"
 #include "blake2s.h"
 #include "chacha20poly1305.h"
@@ -92,39 +91,40 @@ void chipvpn_noise_compute_mac2(const void *packet, size_t size, uint8_t *mac2, 
 	blake2s(mac2, POLY1305_MAC_SIZE, cookie, CHIPVPN_COOKIE_SIZE, packet, size);
 }
 
-int chipvpn_noise_verify_macs(chipvpn_device_t *device, const void *packet, size_t mac1_offset, const uint8_t *mac1, const uint8_t *mac2, chipvpn_address_t *address, bool overloaded) {
+/* mac1 and mac2 are the last two fields of every handshake packet */
+bool chipvpn_noise_check_mac1(chipvpn_device_t *device, const void *packet, size_t size) {
 	uint8_t computed_mac1[POLY1305_MAC_SIZE];
+
+	if(size < 2 * POLY1305_MAC_SIZE) {
+		return false;
+	}
+
+	size_t mac1_offset = size - 2 * POLY1305_MAC_SIZE;
+
 	chipvpn_noise_compute_mac1(packet, mac1_offset, computed_mac1, device->static_public);
-	if(chipvpn_secure_memcmp(mac1, computed_mac1, sizeof(computed_mac1)) != 0) {
-		return CHIPVPN_NOISE_ERR_MAC;
-	}
 
-	if(!overloaded) {
-		return CHIPVPN_NOISE_OK;
-	}
+	return chipvpn_secure_memcmp((const uint8_t*)packet + mac1_offset, computed_mac1, sizeof(computed_mac1)) == 0;
+}
 
+bool chipvpn_noise_check_mac2(chipvpn_device_t *device, const void *packet, size_t size, chipvpn_address_t *address) {
 	uint8_t cookie[CHIPVPN_COOKIE_SIZE];
 	uint8_t computed_mac2[POLY1305_MAC_SIZE];
-	if(!chipvpn_noise_compute_cookie(device, cookie, address)) {
-		return CHIPVPN_NOISE_ERR_RNG;
+
+	if(size < 2 * POLY1305_MAC_SIZE) {
+		return false;
 	}
 
-	chipvpn_noise_compute_mac2(packet, mac1_offset + POLY1305_MAC_SIZE, computed_mac2, cookie);
+	size_t mac2_offset = size - POLY1305_MAC_SIZE;
+
+	/* the cookie we would have handed to this source ip and port */
+	if(!chipvpn_noise_compute_cookie(device, cookie, address)) {
+		return false;
+	}
+
+	chipvpn_noise_compute_mac2(packet, mac2_offset, computed_mac2, cookie);
 	chipvpn_secure_zero(cookie, sizeof(cookie));
 
-	if(chipvpn_secure_memcmp(mac2, computed_mac2, sizeof(computed_mac2)) != 0) {
-		return CHIPVPN_NOISE_ERR_COOKIE;
-	}
-
-	/* 
-	 * the valid cookie proves the source can receive at its address, so a
-	 * per-source limit can't be drained by spoofed packets 
-	*/
-	if(!chipvpn_ratelimit_match(&device->ratelimit, address)) {
-		return CHIPVPN_NOISE_ERR_RATELIMIT;
-	}
-
-	return CHIPVPN_NOISE_OK;
+	return chipvpn_secure_memcmp((const uint8_t*)packet + mac2_offset, computed_mac2, sizeof(computed_mac2)) == 0;
 }
 
 bool chipvpn_noise_encrypt_and_mix(uint8_t *hash_key, const uint8_t *cipher_key, uint8_t *data, size_t size, uint8_t *mac) {
@@ -261,7 +261,8 @@ int chipvpn_noise_produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer
 	return CHIPVPN_NOISE_OK;
 }
 
-int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_t *packet, chipvpn_address_t *address, bool overloaded, uint8_t *static_public_out) {
+/* the caller must have checked mac1 (and mac2 + ratelimit when overloaded) first */
+int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_t *packet, uint8_t *static_public_out) {
 	SECURE32 uint8_t chain_key[BLAKE2S_HASH_SIZE];
 	SECURE32 uint8_t hash_key[BLAKE2S_HASH_SIZE];
 	SECURE32 uint8_t static_public[CURVE25519_KEY_SIZE];
@@ -270,12 +271,6 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 	SECURE32 uint8_t dh[CURVE25519_KEY_SIZE];
 	SECURE32 uint8_t key[CHACHA20_KEY_SIZE];
 	uint8_t timestamp[TAI64N_SIZE];
-
-	/* mac1 & mac2, mac2 is only demanded when overloaded */
-	int status = chipvpn_noise_verify_macs(device, packet, offsetof(chipvpn_packet_auth_t, mac1), packet->mac1, packet->mac2, address, overloaded);
-	if(status != CHIPVPN_NOISE_OK) {
-		return status;
-	}
 
 	chipvpn_noise_init(chain_key, hash_key, device->static_public);
 
@@ -400,19 +395,14 @@ int chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, 
 	return CHIPVPN_NOISE_OK;
 }
 
-int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_reply_t *packet, chipvpn_address_t *address, bool overloaded) {
+/* the caller must have checked mac1 (and mac2 + ratelimit when overloaded) first */
+int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_reply_t *packet) {
 	SECURE32 uint8_t chain_key[BLAKE2S_HASH_SIZE];
 	SECURE32 uint8_t hash_key[BLAKE2S_HASH_SIZE];
 	SECURE32 uint8_t dh[CURVE25519_KEY_SIZE];
 	SECURE32 uint8_t tau[BLAKE2S_HASH_SIZE];
 	SECURE32 uint8_t key[CHACHA20_KEY_SIZE];
 	uint8_t empty[1] = {0};
-
-	/* mac1 & mac2, mac2 is only demanded when overloaded */
-	int status = chipvpn_noise_verify_macs(device, packet, offsetof(chipvpn_packet_auth_reply_t, mac1), packet->mac1, packet->mac2, address, overloaded);
-	if(status != CHIPVPN_NOISE_OK) {
-		return status;
-	}
 
 	chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_handshake(device, le32toh(packet->receiver_index));
 	if(!peer) {
