@@ -311,24 +311,21 @@ static void test_ratelimit_spoof_and_drain(void) {
 static void test_overload_detector_and_session_timers(void) {
 	mock_tick += 5000ULL;
 
-	/* overloaded() is a pure read now: polling it never trips overload */
-	for(uint32_t i = 0; i < CHIPVPN_OVERLOAD_RATE * 2; i++) {
-		TEST_ASSERT(!chipvpn_device_overloaded());
-	}
-
-	/* only counted handshakes trip it, once the rate is exceeded */
+	/* up to CHIPVPN_OVERLOAD_RATE handshakes in a 1s window are not overloaded */
 	for(uint32_t i = 0; i < CHIPVPN_OVERLOAD_RATE; i++) {
-		chipvpn_device_count_handshake();
-		TEST_ASSERT(!chipvpn_device_overloaded());
+		TEST_ASSERT(!chipvpn_device_count_handshake());
 	}
-	chipvpn_device_count_handshake();
-	TEST_ASSERT(chipvpn_device_overloaded());
 
+	/* the handshake that exceeds the rate trips overload */
+	TEST_ASSERT(chipvpn_device_count_handshake());
+
+	/* still overloaded within CHIPVPN_OVERLOAD_TIMEOUT */
 	mock_tick += 500ULL;
-	TEST_ASSERT(chipvpn_device_overloaded());
+	TEST_ASSERT(chipvpn_device_count_handshake());
 
-	mock_tick += 1000ULL;
-	TEST_ASSERT(!chipvpn_device_overloaded());
+	/* the rate has been normal for CHIPVPN_OVERLOAD_TIMEOUT, so overload clears */
+	mock_tick += CHIPVPN_OVERLOAD_TIMEOUT;
+	TEST_ASSERT(!chipvpn_device_count_handshake());
 
 	chipvpn_peer_t *peer = chipvpn_peer_create();
 	peer->session.last_created = mock_tick;

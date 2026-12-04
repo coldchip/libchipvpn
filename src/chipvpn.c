@@ -80,8 +80,8 @@ void chipvpn_isset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset) {
 	chipvpn_ipc_postselect(&vpn->ipc,       rdset, wdset);
 }
 
+/* ipc */
 static void chipvpn_service_ipc(chipvpn_t *vpn) {
-	/* ipc */
 	while(chipvpn_queue_pop_acquire(&vpn->ipc.rx_queue) && chipvpn_queue_push_acquire(&vpn->ipc.tx_queue)) {
 		uint8_t buffer[QUEUE_ENTRY_SIZE];
 
@@ -94,7 +94,7 @@ static void chipvpn_service_ipc(chipvpn_t *vpn) {
 	}
 }
 
-/* check mac fields and maybe ratelimit, before any handshake crypto is done */
+/* check handshake mac fields and maybe ratelimit, before any handshake crypto is done */
 static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_t size, uint32_t sender_index, const uint8_t *mac1, chipvpn_address_t *address) {
 	/* drop anything that wasn't made with our public key */
 	if(!chipvpn_noise_check_mac1(&vpn->device, packet, size)) {
@@ -102,10 +102,7 @@ static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_
 	}
 
 	/* only count mac1-valid handshakes towards overload, so spoofed junk can't trip it */
-	bool overloaded = chipvpn_device_overloaded();
-	chipvpn_device_count_handshake();
-
-	if(overloaded) {
+	if(chipvpn_device_count_handshake()) {
 		/* demand a cookie, which proves the source can receive at its address */
 		if(!chipvpn_noise_check_mac2(&vpn->device, packet, size, address)) {
 			chipvpn_device_send_cookie(&vpn->device, &vpn->udp, sender_index, mac1, address);
@@ -121,8 +118,8 @@ static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_
 	return true;
 }
 
+/* socket => tunnel */
 static void chipvpn_service_inbound(chipvpn_t *vpn) {
-	/* socket => tunnel */
 	while(chipvpn_queue_pop_acquire(&vpn->udp.rx_queue) && chipvpn_queue_push_acquire(&vpn->device.tx_queue)) {
 		uint8_t buffer[QUEUE_ENTRY_SIZE];
 		chipvpn_address_t address;
@@ -293,8 +290,8 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 	}
 }
 
+/* tunnel => socket */
 static void chipvpn_service_outbound(chipvpn_t *vpn) {
-	/* tunnel => socket */
 	while(chipvpn_queue_pop_acquire(&vpn->device.rx_queue) && chipvpn_queue_push_acquire(&vpn->udp.tx_queue)) {
 		uint8_t buffer[QUEUE_ENTRY_SIZE];
 
