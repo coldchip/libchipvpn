@@ -65,27 +65,19 @@ bool chipvpn_noise_compute_cookie(chipvpn_device_t *device, uint8_t *cookie, chi
 	return true;
 }
 
-void chipvpn_noise_cookie_key(uint8_t *key, const uint8_t *peer_pub) {
-	static const char label[] = "cookie--";
-
+void chipvpn_noise_label_key(uint8_t *key, const char *label, const uint8_t *peer_pub) {
 	blake2s_ctx ctx;
 
-	blake2s_init(&ctx, CHACHA20_KEY_SIZE, NULL, 0);
-	blake2s_update(&ctx, label, sizeof(label) - 1);
+	blake2s_init(&ctx, BLAKE2S_HASH_SIZE, NULL, 0);
+	blake2s_update(&ctx, label, 8);
 	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
 	blake2s_final(&ctx, key);
 }
 
 void chipvpn_noise_compute_mac1(const void *packet, size_t size, uint8_t *mac1, const uint8_t *peer_pub) {
-	static const char label[] = "mac1----";
-
 	uint8_t mac1_key[BLAKE2S_HASH_SIZE];
-	blake2s_ctx ctx;
 
-	blake2s_init(&ctx, sizeof(mac1_key), NULL, 0);
-	blake2s_update(&ctx, label, sizeof(label) - 1);
-	blake2s_update(&ctx, peer_pub, CURVE25519_KEY_SIZE);
-	blake2s_final(&ctx, mac1_key);
+	chipvpn_noise_label_key(mac1_key, "mac1----", peer_pub);
 
 	blake2s(mac1, POLY1305_MAC_SIZE, mac1_key, sizeof(mac1_key), packet, size);
 }
@@ -475,7 +467,7 @@ int chipvpn_noise_produce_cookie(chipvpn_device_t *device, chipvpn_packet_cookie
 	}
 
 	/* encrypt cookie, bound to the mac1 of the handshake packet it answers */
-	chipvpn_noise_cookie_key(key, device->static_public);
+	chipvpn_noise_label_key(key, "cookie--", device->static_public);
 	if(!chipvpn_crypto_xchacha20_poly1305_encrypt(key, packet->cookie, sizeof(packet->cookie), packet->nonce, mac1, POLY1305_MAC_SIZE, packet->mac)) {
 		return CHIPVPN_NOISE_ERR_AEAD;
 	}
@@ -503,7 +495,7 @@ int chipvpn_noise_consume_cookie(chipvpn_device_t *device, chipvpn_peer_t **peer
 	}
 
 	/* decrypt cookie against the mac1 we last sent */
-	chipvpn_noise_cookie_key(key, peer->config.static_public);
+	chipvpn_noise_label_key(key, "cookie--", peer->config.static_public);
 	memcpy(cookie, packet->cookie, sizeof(cookie));
 	if(!chipvpn_crypto_xchacha20_poly1305_decrypt(key, cookie, sizeof(cookie), packet->nonce, peer->cookie.mac1, sizeof(peer->cookie.mac1), packet->mac)) {
 		return CHIPVPN_NOISE_ERR_AEAD;
