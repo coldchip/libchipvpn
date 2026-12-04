@@ -13,6 +13,7 @@
 #include "base64.h"
 #include "firewall.h"
 #include "noise.h"
+#include "cookie.h"
 #include "queue.h"
 
 chipvpn_peer_t *chipvpn_peer_create() {
@@ -47,6 +48,9 @@ bool chipvpn_peer_send_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, c
 	if(chipvpn_noise_produce_connect(device, peer, &packet) != CHIPVPN_NOISE_OK) {
 		return false;
 	}
+
+	/* mac1 & mac2 */
+	chipvpn_cookie_add_macs(peer, &packet, sizeof(packet));
 
 	/* update timers and clear pending passive keepalive */
 	peer->last_transmission = chipvpn_get_tick();
@@ -84,6 +88,9 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 	if(chipvpn_noise_produce_reply(device, peer, &packet) != CHIPVPN_NOISE_OK) {
 		return false;
 	}
+
+	/* mac1 & mac2 */
+	chipvpn_cookie_add_macs(peer, &packet, sizeof(packet));
 
 	/* update timers and clear pending passive keepalive */
 	peer->last_transmission = chipvpn_get_tick();

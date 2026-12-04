@@ -17,8 +17,8 @@
 #include "firewall.h"
 #include "util.h"
 #include "noise.h"
+#include "cookie.h"
 #include "queue.h"
-#include "ratelimit.h"
 
 bool chipvpn_init(chipvpn_t *vpn, int ipc_fd) {
 	/* update cached time */
@@ -94,30 +94,6 @@ static void chipvpn_service_ipc(chipvpn_t *vpn) {
 	}
 }
 
-/* check handshake mac fields and maybe ratelimit, before any handshake crypto is done */
-static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_t size, uint32_t sender_index, const uint8_t *mac1, chipvpn_address_t *address) {
-	/* drop anything that wasn't made with our public key */
-	if(!chipvpn_noise_check_mac1(&vpn->device, packet, size)) {
-		return false;
-	}
-
-	/* only count mac1-valid handshakes towards overload, so spoofed junk can't trip it */
-	if(chipvpn_device_count_handshake()) {
-		/* demand a cookie, which proves the source can receive at its address */
-		if(!chipvpn_noise_check_mac2(&vpn->device, packet, size, address)) {
-			chipvpn_device_send_cookie(&vpn->device, &vpn->udp, sender_index, mac1, address);
-			return false;
-		}
-
-		/* the address is proven, so spoofed packets can't drain this source's bucket */
-		if(!chipvpn_ratelimit_match(&vpn->device.ratelimit, address)) {
-			return false;
-		}
-	}
-
-	return true;
-}
-
 /* socket => tunnel */
 static void chipvpn_service_inbound(chipvpn_t *vpn) {
 	while(chipvpn_queue_pop_acquire(&vpn->udp.rx_queue) && chipvpn_queue_push_acquire(&vpn->device.tx_queue)) {
@@ -142,12 +118,16 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				uint8_t static_public[CURVE25519_KEY_SIZE];
 
 				/* mac1, and mac2 + ratelimit when overloaded */
-				if(!chipvpn_validate_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
+				int status = chipvpn_cookie_validate_packet(&vpn->device, packet, sizeof(*packet), &address);
+				if(status != CHIPVPN_COOKIE_OK) {
+					if(status == CHIPVPN_COOKIE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
+					}
 					continue;
 				}
 
 				/* process auth packet */
-				int status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, static_public);
+				status = chipvpn_noise_consume_connect(&vpn->device, &peer, packet, static_public);
 				if(status != CHIPVPN_NOISE_OK) {
 					if(status == CHIPVPN_NOISE_ERR_LOOKUP) {
 						chipvpn_ipc_send_auth(&vpn->ipc, static_public, &address, packet);
@@ -168,12 +148,16 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_peer_t *peer = NULL;
 
 				/* mac1, and mac2 + ratelimit when overloaded */
-				if(!chipvpn_validate_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
+				int status = chipvpn_cookie_validate_packet(&vpn->device, packet, sizeof(*packet), &address);
+				if(status != CHIPVPN_COOKIE_OK) {
+					if(status == CHIPVPN_COOKIE_ERR_COOKIE) {
+						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
+					}
 					continue;
 				}
 
 				/* process auth reply packet */
-				int status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet);
+				status = chipvpn_noise_consume_reply(&vpn->device, &peer, packet);
 				if(status != CHIPVPN_NOISE_OK) {
 					continue;
 				}
@@ -191,8 +175,8 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_peer_t *peer = NULL;
 
 				/* process cookie packet */
-				int status = chipvpn_noise_consume_cookie(&vpn->device, &peer, packet);
-				if(status != CHIPVPN_NOISE_OK) {
+				int status = chipvpn_cookie_consume(&vpn->device, &peer, packet);
+				if(status != CHIPVPN_COOKIE_OK) {
 					continue;
 				}
 

@@ -1,6 +1,7 @@
 #include "device.h"
 #include "peer.h"
 #include "noise.h"
+#include "cookie.h"
 #include <stdint.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -189,34 +190,13 @@ void chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	}
 }
 
-/* handshake load vars, used to decide when to demand cookies */
-static uint64_t chipvpn_overload_window     = 0ULL;
-static uint32_t chipvpn_overload_handshakes = 0U;
-static uint64_t chipvpn_overload_last       = 0ULL;
-
-bool chipvpn_device_count_handshake() {
-	/* count how many handshakes in 1 second windows */
-	if(GTEQ(chipvpn_get_tick(), chipvpn_overload_window + 1000ULL)) {
-		chipvpn_overload_window     = chipvpn_get_tick();
-		chipvpn_overload_handshakes = 0U;
-	}
-
-	/* too many handshakes this window */
-	if(++chipvpn_overload_handshakes > CHIPVPN_OVERLOAD_RATE) {
-		chipvpn_overload_last = chipvpn_get_tick();
-	}
-
-	/* stay overloaded until the rate has been normal for CHIPVPN_OVERLOAD_TIMEOUT */
-	return LT(chipvpn_get_tick(), chipvpn_overload_last + CHIPVPN_OVERLOAD_TIMEOUT);
-}
-
 bool chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, uint32_t receiver_index, const uint8_t *mac1, chipvpn_address_t *address) {
 	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
 		return false;
 	}
 
 	chipvpn_packet_cookie_t packet;
-	if(chipvpn_noise_produce_cookie(device, &packet, receiver_index, mac1, address) != CHIPVPN_NOISE_OK) {
+	if(chipvpn_cookie_produce(device, &packet, receiver_index, mac1, address) != CHIPVPN_COOKIE_OK) {
 		return false;
 	}
 
