@@ -95,7 +95,7 @@ static void chipvpn_service_ipc(chipvpn_t *vpn) {
 }
 
 /* check mac fields and maybe ratelimit, before any handshake crypto is done */
-static bool chipvpn_check_handshake(chipvpn_t *vpn, const void *packet, size_t size, uint32_t sender_index, const uint8_t *mac1, chipvpn_address_t *address) {
+static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_t size, uint32_t sender_index, const uint8_t *mac1, chipvpn_address_t *address) {
 	/* drop anything that wasn't made with our public key */
 	if(!chipvpn_noise_check_mac1(&vpn->device, packet, size)) {
 		return false;
@@ -145,7 +145,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				uint8_t static_public[CURVE25519_KEY_SIZE];
 
 				/* mac1, and mac2 + ratelimit when overloaded */
-				if(!chipvpn_check_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
+				if(!chipvpn_validate_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
 					continue;
 				}
 
@@ -171,7 +171,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				chipvpn_peer_t *peer = NULL;
 
 				/* mac1, and mac2 + ratelimit when overloaded */
-				if(!chipvpn_check_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
+				if(!chipvpn_validate_handshake(vpn, packet, sizeof(*packet), le32toh(packet->sender_index), packet->mac1, &address)) {
 					continue;
 				}
 
