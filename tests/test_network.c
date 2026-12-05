@@ -260,9 +260,12 @@ static void test_list_and_util_helpers(void) {
 
 	uint8_t ts1[TAI64N_SIZE], ts2[TAI64N_SIZE];
 	chipvpn_tai64n(ts1);
-	usleep(2000);
+	usleep(20000); /* > 16.78ms timestamp whitener bucket, so ts2 advances */
 	chipvpn_tai64n(ts2);
 	TEST_ASSERT(memcmp(ts2, ts1, TAI64N_SIZE) > 0);
+	/* low 24 bits of the nanoseconds are whitened to zero, matching WireGuard */
+	TEST_ASSERT(ts1[9] == 0 && ts1[10] == 0 && ts1[11] == 0);
+	TEST_ASSERT(ts2[9] == 0 && ts2[10] == 0 && ts2[11] == 0);
 }
 
 int main(void) {

@@ -17,6 +17,16 @@ uint64_t __wrap_chipvpn_get_tick(void) {
 	return mock_tick;
 }
 
+/* chipvpn_tai64n is called from noise.c (a separate object), so --wrap catches
+ * it here, unlike chipvpn_get_realtime which it calls within the same file.
+ * Produce a deterministic, strictly monotonic timestamp from mock_tick so
+ * re-handshakes are accepted without depending on the real clock. */
+void __wrap_chipvpn_tai64n(uint8_t *output) {
+	for(size_t i = 0; i < TAI64N_SIZE; i++) {
+		output[i] = (i < 8) ? (uint8_t)(mock_tick >> ((7 - i) * 8)) : 0;
+	}
+}
+
 /* build handshake packets like the send path in peer.c: the noise message, then mac1 & mac2 */
 static int produce_connect(chipvpn_device_t *device, chipvpn_peer_t *peer, chipvpn_packet_auth_t *packet) {
 	int status = chipvpn_noise_produce_connect(device, peer, packet);
@@ -379,7 +389,7 @@ static void test_session_rotation_prev_current_next(void) {
 	fx.p_on_s->next_session.inbound.id   = 202U;
 
 	/* all three slots lookup properly before & after promotion */
-	chipvpn_peer_session_t *found = NULL;
+	chipvpn_noise_session_t *found = NULL;
 	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 101U) == fx.p_on_s && found == &fx.p_on_s->session);
 	TEST_ASSERT(chipvpn_device_lookup_peer_by_session(&fx.s_dev, &found, 202U) == fx.p_on_s && found == &fx.p_on_s->next_session);
 
