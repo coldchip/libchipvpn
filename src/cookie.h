@@ -29,7 +29,6 @@ typedef struct chipvpn_peer chipvpn_peer_t;
 
 /* cookie predicate */
 #define COOKIE_FRESH(cookie) ( \
-	(cookie)->last_created != 0ULL && \
 	GTEQ(chipvpn_get_tick(), (cookie)->last_created) && \
 	LT(chipvpn_get_tick(), COOKIE_NEXT_STALE(cookie)) \
 )
