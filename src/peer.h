@@ -18,6 +18,7 @@ extern "C"
 #include "chipvpn.h"
 #include "curve25519.h"
 #include "blake2s.h"
+#include "noise.h"
 #include "util.h"
 
 /* peer timers (wireguard compliant) */
@@ -121,52 +122,16 @@ enum {
 	PEER_EPHEMERAL
 };
 
-typedef struct chipvpn_peer_session {
-	/* last timestamp when session was first derived */
-	uint64_t last_created;
-	
-	/* inbound id and key */
-	struct {
-		uint32_t id;
-		uint8_t key[CHACHA20_KEY_SIZE];
-	} inbound;
-
-	/* outbound id and key */
-	struct {
-		uint32_t id;
-		uint8_t key[CHACHA20_KEY_SIZE];
-	} outbound;
-
-	uint64_t counter;
-	chipvpn_bitmap_t bitmap;
-} chipvpn_peer_session_t;
-
 #define PEER_MAX_ALLOWEDIPS 128
 
 typedef struct chipvpn_peer {
 	chipvpn_list_node_t node;
 
 	/* handshake and ephemerals */
-	struct {
-		uint32_t outbound_id;
-		uint32_t inbound_id;
-
-		uint8_t ephemeral_public[CURVE25519_KEY_SIZE];
-		uint8_t ephemeral_private[CURVE25519_KEY_SIZE];
-
-		uint8_t chain_key[BLAKE2S_HASH_SIZE];
-		uint8_t hash_key[BLAKE2S_HASH_SIZE];
-	} handshake;
+	chipvpn_noise_handshake handshake;
 
 	/* cookie received from the peer when it is overloaded */
-	struct {
-		/* last timestamp when cookie was received */
-		uint64_t last_created;
-		uint8_t value[CHIPVPN_COOKIE_SIZE];
-		/* mac1 of the last handshake packet sent, needed to decrypt the cookie */
-		bool has_mac1;
-		uint8_t mac1[POLY1305_MAC_SIZE];
-	} cookie;
+	chipvpn_cookie_t cookie;
 
 	/* sessions */
 	chipvpn_peer_session_t prev_session;

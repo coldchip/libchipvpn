@@ -19,6 +19,8 @@ extern "C"
 #include <net/if.h>
 #include "queue.h"
 #include "ratelimit.h"
+#include "noise.h"
+#include "cookie.h"
 
 #ifdef __linux__
 #define IFF_TUN 0x0001
@@ -27,10 +29,7 @@ extern "C"
 #define TUNSETPERSIST _IOW('T', 203, int)
 #endif
 
-typedef struct chipvpn_peer chipvpn_peer_t;
-typedef struct chipvpn_peer_session chipvpn_peer_session_t;
-
-typedef struct {
+typedef struct chipvpn_device {
 	chipvpn_list_node_t node;
 	int fd;
 	char dev[IF_NAMESIZE];
@@ -42,11 +41,7 @@ typedef struct {
 	uint8_t static_private[CURVE25519_KEY_SIZE];
 
 	/* secret used to make cookies, rotated every CHIPVPN_COOKIE_MAX_AGE */
-	struct {
-		/* last timestamp when secret was generated */
-		uint64_t last_created;
-		uint8_t secret[BLAKE2S_HASH_SIZE];
-	} cookie;
+	chipvpn_cookie_master_t cookie;
 
 	chipvpn_queue_t tx_queue;
 	chipvpn_queue_t rx_queue;

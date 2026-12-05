@@ -10,11 +10,13 @@ extern "C"
 #include <stdbool.h>
 #include <stddef.h>
 #include "address.h"
+#include "blake2s.h"
 #include "packet.h"
-#include "peer.h"
 
-/* handshakes per second before we demand cookies, and how long we keep
- * demanding them after the rate falls back to normal */
+typedef struct chipvpn_device chipvpn_device_t;
+typedef struct chipvpn_peer chipvpn_peer_t;
+
+/* overload timers (wireguard compliant) */
 #define CHIPVPN_OVERLOAD_RATE    100U
 #define CHIPVPN_OVERLOAD_TIMEOUT 1000ULL
 
@@ -27,6 +29,7 @@ extern "C"
 
 /* cookie predicate */
 #define COOKIE_FRESH(cookie) ( \
+	(cookie)->last_created != 0ULL && \
 	GTEQ(chipvpn_get_tick(), (cookie)->last_created) && \
 	LT(chipvpn_get_tick(), COOKIE_NEXT_STALE(cookie)) \
 )
@@ -40,6 +43,21 @@ enum {
 	CHIPVPN_COOKIE_ERR_COOKIE,
 	CHIPVPN_COOKIE_ERR_RATELIMIT
 };
+
+typedef struct {
+	/* last timestamp when secret was generated */
+	uint64_t last_created;
+	uint8_t secret[BLAKE2S_HASH_SIZE];
+} chipvpn_cookie_master_t;
+
+typedef struct {
+	/* last timestamp when cookie was received */
+	uint64_t last_created;
+	uint8_t value[CHIPVPN_COOKIE_SIZE];
+	/* mac1 of the last handshake packet sent, needed to decrypt the cookie */
+	bool has_mac1;
+	uint8_t mac1[POLY1305_MAC_SIZE];
+} chipvpn_cookie_t;
 
 bool           chipvpn_cookie_count_handshake();
 

@@ -11,7 +11,12 @@ extern "C"
 #include <stddef.h>
 #include "curve25519.h"
 #include "blake2s.h"
-#include "peer.h"
+#include "chacha20.h"
+#include "bitmap.h"
+#include "packet.h"
+
+typedef struct chipvpn_device chipvpn_device_t;
+typedef struct chipvpn_peer chipvpn_peer_t;
 
 enum {
 	CHIPVPN_NOISE_OK = 0,
@@ -22,6 +27,37 @@ enum {
 	CHIPVPN_NOISE_ERR_TIMESTAMP,
 	CHIPVPN_NOISE_ERR_LOOKUP
 };
+
+typedef struct {
+	/* last timestamp when session was first derived */
+	uint64_t last_created;
+	
+	/* inbound id and key */
+	struct {
+		uint32_t id;
+		uint8_t key[CHACHA20_KEY_SIZE];
+	} inbound;
+
+	/* outbound id and key */
+	struct {
+		uint32_t id;
+		uint8_t key[CHACHA20_KEY_SIZE];
+	} outbound;
+
+	uint64_t counter;
+	chipvpn_bitmap_t bitmap;
+} chipvpn_peer_session_t;
+
+typedef struct {
+	uint32_t outbound_id;
+	uint32_t inbound_id;
+
+	uint8_t ephemeral_public[CURVE25519_KEY_SIZE];
+	uint8_t ephemeral_private[CURVE25519_KEY_SIZE];
+
+	uint8_t chain_key[BLAKE2S_HASH_SIZE];
+	uint8_t hash_key[BLAKE2S_HASH_SIZE];
+} chipvpn_noise_handshake;
 
 void           chipvpn_noise_concat(uint8_t *hash, const uint8_t *src, size_t size);
 void           chipvpn_noise_init(uint8_t *chain_key, uint8_t *hash_key, const uint8_t *peer_pub);
