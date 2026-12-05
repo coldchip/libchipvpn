@@ -120,7 +120,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				/* mac1, and mac2 + ratelimit when overloaded */
 				int status = chipvpn_cookie_validate_packet(&vpn->device, packet, sizeof(*packet), &address);
 				if(status != CHIPVPN_COOKIE_OK) {
-					if(status == CHIPVPN_COOKIE_ERR_COOKIE) {
+					if(status == CHIPVPN_COOKIE_REQUIRED) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
 					}
 					continue;
@@ -150,7 +150,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				/* mac1, and mac2 + ratelimit when overloaded */
 				int status = chipvpn_cookie_validate_packet(&vpn->device, packet, sizeof(*packet), &address);
 				if(status != CHIPVPN_COOKIE_OK) {
-					if(status == CHIPVPN_COOKIE_ERR_COOKIE) {
+					if(status == CHIPVPN_COOKIE_REQUIRED) {
 						chipvpn_device_send_cookie(&vpn->device, &vpn->udp, le32toh(packet->sender_index), packet->mac1, &address);
 					}
 					continue;

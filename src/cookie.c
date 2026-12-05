@@ -150,7 +150,7 @@ int chipvpn_cookie_validate_packet(chipvpn_device_t *device, const void *packet,
 
 	/* overloaded, demand a cookie, which proves the source can receive at its address */
 	if(!chipvpn_cookie_check_mac2(device, packet, size, address)) {
-		return CHIPVPN_COOKIE_ERR_COOKIE;
+		return CHIPVPN_COOKIE_REQUIRED;
 	}
 
 	/* the address is proven, so spoofed packets can't drain this source's bucket */
