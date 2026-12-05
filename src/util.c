@@ -194,17 +194,14 @@ void chipvpn_secure_zero(void *v, size_t n) {
 
 void chipvpn_tai64n(uint8_t *output) {
 	// See https://cr.yp.to/libtai/tai64.html
-	// 64 bit seconds from 1970 = 8 bytes
-	// 32 bit nano seconds from current second
-
-	// Get timestamp. Note that the timestamp must be synced by NTP, 
-	//  or at least preserved in NVS, not to go back after reset.
-	// Otherwise, the WireGuard remote peer rejects handshake.
+	// 64-bit TAI seconds + 32-bit nanoseconds, big-endian.
+	// The clock must not run backwards across reboots (NTP-synced or preserved),
+	// or the WireGuard peer rejects the handshake as a replay.
 	uint64_t millis = chipvpn_get_realtime();
 
-	// Split into seconds offset + nanos
 	uint64_t seconds = 0x400000000000000aULL + (millis / 1000);
-	uint32_t nanos = (uint32_t)((millis % 1000) * 1000);
+	uint32_t nanos = (uint32_t)((millis % 1000) * 1000000ULL) & ~0x00FFFFFFu;
+
 	U64TO8_BIG(output + 0, seconds);
 	U32TO8_BIG(output + 8, nanos);
 }
