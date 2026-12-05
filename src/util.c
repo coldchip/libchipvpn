@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -88,29 +89,24 @@ char *chipvpn_format_bytes(uint64_t bytes) {
 }
 
 bool chipvpn_secure_random(uint8_t *buf, int size) {
-	int fd = open("/dev/urandom", O_RDONLY);
-	if(fd < 0) {
+	if(size < 0) {
 		return false;
 	}
 
-	int offset = 0, count;
-	int tmp;
+	size_t remaining = (size_t)size;
 
-	while(size > 0) {
-		count = size <= 8192 ? size : 8192;
-		tmp = read(fd, (char *)buf + offset, count);
-		if(tmp == -1 && (errno == EAGAIN || errno == EINTR)) {
-			continue;
-		}
-		if(tmp == -1) {
-			close(fd);
+	while(remaining > 0) {
+		ssize_t n = getrandom(buf, remaining, 0);
+		if(n < 0) {
+			if(errno == EINTR) {
+				continue;
+			}
 			return false;
 		}
-		offset += tmp;
-		size -= tmp;
-	}
 
-	close(fd);
+		buf       += n;
+		remaining -= (size_t)n;
+	}
 
 	return true;
 }

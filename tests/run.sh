@@ -31,4 +31,8 @@ echo "==> Building & running test_protocol (ASan)"
 "${CC}" "${CFLAGS[@]}" "${ROOT_DIR}/tests/test_protocol.c" "${LIB_SOURCES[@]}" -o "${BUILD_DIR}/test_protocol"
 "${BUILD_DIR}/test_protocol"
 
-echo "==> All 4 test suites passed!"
+echo "==> Building & running test_random (ASan)"
+"${CC}" "${CFLAGS[@]}" "${ROOT_DIR}/tests/test_random.c" "${LIB_SOURCES[@]}" -lm -o "${BUILD_DIR}/test_random"
+"${BUILD_DIR}/test_random"
+
+echo "==> All 5 test suites passed!"
