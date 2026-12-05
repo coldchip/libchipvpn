@@ -267,7 +267,7 @@ static void chipvpn_handle_data(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 }
 
 /* socket => tunnel */
-static void chipvpn_service_inbound(chipvpn_t *vpn) {
+static void chipvpn_service_udp(chipvpn_t *vpn) {
 	while(chipvpn_queue_pop_acquire(&vpn->udp.rx_queue) && chipvpn_queue_push_acquire(&vpn->device.tx_queue)) {
 		uint8_t buffer[QUEUE_ENTRY_SIZE];
 		chipvpn_address_t address;
@@ -287,7 +287,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 }
 
 /* tunnel => socket */
-static void chipvpn_service_outbound(chipvpn_t *vpn) {
+static void chipvpn_service_device(chipvpn_t *vpn) {
 	while(chipvpn_queue_pop_acquire(&vpn->device.rx_queue) && chipvpn_queue_push_acquire(&vpn->udp.tx_queue)) {
 		uint8_t buffer[QUEUE_ENTRY_SIZE];
 
@@ -370,10 +370,10 @@ void chipvpn_service(chipvpn_t *vpn) {
 	chipvpn_device_peer_service(&vpn->device, &vpn->udp);
 	/* chipvpn ipc service */
 	chipvpn_service_ipc(vpn);
-	/* chipvpn inbound service */
-	chipvpn_service_inbound(vpn);
-	/* chipvpn outbound service */
-	chipvpn_service_outbound(vpn);
+	/* chipvpn udp service */
+	chipvpn_service_udp(vpn);
+	/* chipvpn device service */
+	chipvpn_service_device(vpn);
 }
 
 void chipvpn_cleanup(chipvpn_t *vpn) {
