@@ -16,7 +16,7 @@ extern "C"
 #include "packet.h"
 
 typedef struct chipvpn_device chipvpn_device_t;
-typedef struct chipvpn_peer chipvpn_peer_t;
+typedef struct chipvpn_peer   chipvpn_peer_t;
 
 enum {
 	CHIPVPN_NOISE_OK = 0,

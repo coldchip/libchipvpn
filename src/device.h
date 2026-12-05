@@ -63,8 +63,6 @@ chipvpn_peer_t         *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *
 
 void                    chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp);
 
-bool                    chipvpn_device_send_cookie(chipvpn_device_t *device, chipvpn_udp_t *udp, uint32_t receiver_index, const uint8_t *mac1, chipvpn_address_t *address);
-
 bool                    chipvpn_device_set_postup(chipvpn_device_t *device, const char *command);
 bool                    chipvpn_device_set_postdown(chipvpn_device_t *device, const char *command);
 
