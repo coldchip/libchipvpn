@@ -174,7 +174,7 @@ static void chipvpn_handle_cookie(chipvpn_t *vpn, uint8_t *buffer, size_t size) 
 		return;
 	}
 
-	chipvpn_peer_recv_cookie(peer);
+	LOG_INFO("%p says: peer is overloaded, received cookie\n", peer);
 }
 
 /* encrypted data or keepalive from a peer */

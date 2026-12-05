@@ -184,8 +184,6 @@ bool                    chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipv
 bool                    chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *socket);
 void                    chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer);
 
-void                    chipvpn_peer_recv_cookie(chipvpn_peer_t *peer);
-
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 
 void                    chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer);

@@ -167,11 +167,6 @@ void chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer) {
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 }
 
-void chipvpn_peer_recv_cookie(chipvpn_peer_t *peer) {
-	/* peer is overloaded, the next handshake retry carries mac2 */
-	LOG_INFO("%p says: peer is overloaded, received cookie\n", peer);
-}
-
 bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address) {
 	for(size_t i = 0; i < peer->config.allow_size; i++) {
 		if(chipvpn_address_network_match(&peer->config.allow[i], address)) {
