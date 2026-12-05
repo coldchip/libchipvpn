@@ -61,7 +61,7 @@ chipvpn_peer_t         *chipvpn_device_lookup_peer_by_ip(chipvpn_device_t *devic
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_handshake(chipvpn_device_t *device, uint32_t session_id);
 chipvpn_peer_t         *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, chipvpn_noise_session_t **session, uint32_t session_id);
 
-void                    chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp);
+void                    chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp);
 
 bool                    chipvpn_device_set_postup(chipvpn_device_t *device, const char *command);
 bool                    chipvpn_device_set_postdown(chipvpn_device_t *device, const char *command);

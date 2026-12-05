@@ -168,7 +168,7 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	return NULL;
 }
 
-void chipvpn_device_peer_service(chipvpn_device_t *device, chipvpn_udp_t *udp) {
+void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	static uint64_t last_service = 0ULL;
 
 	if(GTEQ(chipvpn_get_tick(), last_service + 500ULL)) {

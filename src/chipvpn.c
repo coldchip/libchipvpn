@@ -262,7 +262,6 @@ static void chipvpn_handle_data(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 
 	peer->rx += unpadded;
 
-	/* the inbound loop reserved this tun slot before popping the packet */
 	chipvpn_queue_push(&vpn->device.tx_queue, payload, unpadded, NULL);
 }
 
@@ -367,7 +366,7 @@ void chipvpn_service(chipvpn_t *vpn) {
 	/* update cached tick to the current time */
 	chipvpn_update_tick();
 	/* peer lifecycle service */
-	chipvpn_device_peer_service(&vpn->device, &vpn->udp);
+	chipvpn_device_service_peer(&vpn->device, &vpn->udp);
 	/* chipvpn ipc service */
 	chipvpn_service_ipc(vpn);
 	/* chipvpn udp service */
