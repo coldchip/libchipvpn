@@ -9,6 +9,7 @@ extern "C"
 #include <stdbool.h>
 #include "curve25519.h"
 #include "poly1305.h"
+#include "chacha20.h"
 #include "address.h"
 #include "util.h"
 
@@ -124,7 +125,7 @@ typedef struct __attribute__((__packed__)) {
 	uint8_t type;
 	uint8_t padding[3];
 	uint32_t receiver_index;
-	uint8_t nonce[24];
+	uint8_t nonce[XCHACHA20_NONCE_SIZE];
 	uint8_t cookie[CHIPVPN_COOKIE_SIZE];
 	uint8_t mac[POLY1305_MAC_SIZE]; 
 } chipvpn_packet_cookie_t;

@@ -3,7 +3,30 @@ ACLOCAL_AMFLAGS = -I m4 ${ACLOCAL_FLAGS}
 
 AM_CPPFLAGS = -I$(top_srcdir)/src -I$(top_srcdir)/tests
 
-LIB_SOURCES = src/firewall.c src/log.c src/ratelimit.c src/chipvpn.c src/packet.c src/queue.c src/noise.c src/cookie.c src/blake2s.c src/base64.c src/ipc.c src/udp.c src/chacha20poly1305.c src/curve25519.c src/config.c src/peer.c src/address.c src/device.c src/list.c src/util.c src/chacha20.c src/poly1305.c src/bitmap.c
+LIB_SOURCES = \
+	src/address.c \
+	src/base64.c \
+	src/bitmap.c \
+	src/blake2s.c \
+	src/chacha20.c \
+	src/chacha20poly1305.c \
+	src/chipvpn.c \
+	src/config.c \
+	src/cookie.c \
+	src/curve25519.c \
+	src/device.c \
+	src/firewall.c \
+	src/ipc.c \
+	src/list.c \
+	src/log.c \
+	src/noise.c \
+	src/packet.c \
+	src/peer.c \
+	src/poly1305.c \
+	src/queue.c \
+	src/ratelimit.c \
+	src/udp.c \
+	src/util.c
 
 bin_PROGRAMS = chipvpn
 chipvpn_SOURCES = src/main.c $(LIB_SOURCES)

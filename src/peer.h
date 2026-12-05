@@ -128,15 +128,15 @@ typedef struct chipvpn_peer {
 	chipvpn_list_node_t node;
 
 	/* handshake and ephemerals */
-	chipvpn_noise_handshake handshake;
+	chipvpn_noise_handshake_t handshake;
 
 	/* cookie received from the peer when it is overloaded */
 	chipvpn_cookie_t cookie;
 
 	/* sessions */
-	chipvpn_peer_session_t prev_session;
-	chipvpn_peer_session_t session;
-	chipvpn_peer_session_t next_session;
+	chipvpn_noise_session_t prev_session;
+	chipvpn_noise_session_t session;
+	chipvpn_noise_session_t next_session;
 
 	chipvpn_address_t address;
 

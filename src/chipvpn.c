@@ -195,7 +195,7 @@ static void chipvpn_service_inbound(chipvpn_t *vpn) {
 				size_t                 payload_size = CHACHA20_POLY1305_DEC_LEN(r - sizeof(*header));
 				uint8_t               *mac          = buffer + CHACHA20_POLY1305_DEC_LEN(r);
 
-				chipvpn_peer_session_t *session = NULL;
+				chipvpn_noise_session_t *session = NULL;
 
 				/* lookup peer by its index */
 				chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_session(&vpn->device, &session, session_id);

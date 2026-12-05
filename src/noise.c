@@ -346,7 +346,7 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 }
 
 void chipvpn_noise_begin_session(chipvpn_peer_t *peer, bool is_initiator) {
-	chipvpn_peer_session_t *next = &peer->next_session;
+	chipvpn_noise_session_t *next = &peer->next_session;
 	uint8_t *tx_key = is_initiator ? next->outbound.key : next->inbound.key;
 	uint8_t *rx_key = is_initiator ? next->inbound.key  : next->outbound.key;
 	uint8_t empty[1] = {0};

@@ -46,7 +46,7 @@ typedef struct {
 
 	uint64_t counter;
 	chipvpn_bitmap_t bitmap;
-} chipvpn_peer_session_t;
+} chipvpn_noise_session_t;
 
 typedef struct {
 	uint32_t outbound_id;
@@ -57,7 +57,7 @@ typedef struct {
 
 	uint8_t chain_key[BLAKE2S_HASH_SIZE];
 	uint8_t hash_key[BLAKE2S_HASH_SIZE];
-} chipvpn_noise_handshake;
+} chipvpn_noise_handshake_t;
 
 void           chipvpn_noise_concat(uint8_t *hash, const uint8_t *src, size_t size);
 void           chipvpn_noise_init(uint8_t *chain_key, uint8_t *hash_key, const uint8_t *peer_pub);
