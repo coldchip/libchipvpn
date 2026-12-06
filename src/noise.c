@@ -194,6 +194,19 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 		return CHIPVPN_NOISE_ERR_AEAD;
 	}
 
+	/* ss */
+	if(!curve25519(dh, device->static_private, static_public)) {
+		return CHIPVPN_NOISE_ERR_DH;
+	}
+	chipvpn_noise_kdf2(chain_key, key, chain_key, dh, sizeof(dh));
+
+	/* timestamp */
+	memcpy(timestamp, packet->timestamp, sizeof(timestamp));
+	if(!chipvpn_noise_decrypt_and_mix(hash_key, key, timestamp, sizeof(timestamp), packet->timestamp_mac)) {
+		return CHIPVPN_NOISE_ERR_AEAD;
+	}
+
+	/* lookup peer */
 	chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_pubkey(device, static_public);
 	if(!peer) {
 		if(static_public_out) {
@@ -202,17 +215,7 @@ int chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_peer_t **pee
 		return CHIPVPN_NOISE_ERR_LOOKUP;
 	}
 
-	/* ss */
-	if(!curve25519(dh, device->static_private, peer->config.static_public)) {
-		return CHIPVPN_NOISE_ERR_DH;
-	}
-	chipvpn_noise_kdf2(chain_key, key, chain_key, dh, sizeof(dh));
-
-	/* timestamp & replay check */
-	memcpy(timestamp, packet->timestamp, sizeof(timestamp));
-	if(!chipvpn_noise_decrypt_and_mix(hash_key, key, timestamp, sizeof(timestamp), packet->timestamp_mac)) {
-		return CHIPVPN_NOISE_ERR_AEAD;
-	}
+	/* check timestamp */
 	if(memcmp(timestamp, peer->timestamp, sizeof(peer->timestamp)) <= 0) {
 		return CHIPVPN_NOISE_ERR_TIMESTAMP;
 	}
