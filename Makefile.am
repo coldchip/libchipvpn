@@ -26,6 +26,8 @@ LIB_SOURCES = \
 	src/queue.c \
 	src/ratelimit.c \
 	src/udp.c \
+	src/send.c \
+	src/receive.c \
 	src/util.c
 
 bin_PROGRAMS = chipvpn

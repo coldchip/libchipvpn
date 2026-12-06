@@ -176,10 +176,6 @@ typedef struct chipvpn_peer {
 
 chipvpn_peer_t         *chipvpn_peer_create();
 
-bool                    chipvpn_peer_recv_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address);
-bool                    chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp,  chipvpn_address_t *address);
-void                    chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer);
-
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 
 void                    chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer);
