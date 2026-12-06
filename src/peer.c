@@ -84,7 +84,8 @@ static bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t 
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
 
-static bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
+/* encrypt payload in place and queue it as a data packet, an empty payload is a keepalive */
+static bool chipvpn_peer_send_packet(chipvpn_peer_t *peer, chipvpn_udp_t *udp, uint8_t *payload, size_t size) {
 	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->session)) {
 		return false;
 	}
@@ -97,13 +98,12 @@ static bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp
 		.counter = htole64(peer->session.counter)
 	};
 
-	uint8_t empty[1] = {0};
 	uint8_t mac[POLY1305_MAC_SIZE];
 
 	bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
 		peer->session.outbound.key, 
-		empty, 
-		0, 
+		payload, 
+		size, 
 		peer->session.counter, 
 		NULL, 
 		0,
@@ -114,18 +114,40 @@ static bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp
 		return false;
 	}
 
-	/* disarm PEER_ACK_OWE_RX because we sent a keepalive */
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
-
 	/* any outbound packet is considered sending a keepalive packet */
 	peer->last_transmission = chipvpn_get_tick();
 
 	chipvpn_queue_vector_t vector[] = {
 		{ .data = &header, .size = sizeof(header) }, 
+		{ .data = payload, .size = size },
 		{ .data = mac, .size = sizeof(mac) }
 	};
 
-	return chipvpn_queue_push_vector(&udp->tx_queue, vector, 2, &peer->address) > 0;
+	return chipvpn_queue_push_vector(&udp->tx_queue, vector, 3, &peer->address) > 0;
+}
+
+static bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
+	uint8_t empty[1] = {0};
+
+	if(!chipvpn_peer_send_packet(peer, udp, empty, 0)) {
+		return false;
+	}
+
+	/* disarm PEER_ACK_OWE_RX because we sent a keepalive */
+	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
+
+	return true;
+}
+
+bool chipvpn_peer_send_data(chipvpn_peer_t *peer, chipvpn_udp_t *udp, uint8_t *buffer, size_t size) {
+	if(!chipvpn_peer_send_packet(peer, udp, buffer, size)) {
+		return false;
+	}
+
+	/* remote peer owe us a keepalive or a packet */
+	PEER_ACK_ARM(peer, PEER_ACK_OWE_TX);
+
+	return true;
 }
 
 bool chipvpn_peer_recv_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
@@ -162,9 +184,25 @@ bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chip
 	return true;
 }
 
-void chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer) {
-	/* disarm PEER_ACK_OWE_TX because we received a keepalive */
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
+/* authenticated data packet, called after decryption and replay check, size 0 is a keepalive */
+void chipvpn_peer_recv_data(chipvpn_peer_t *peer, chipvpn_noise_session_t *session, chipvpn_address_t *address, size_t size) {
+	/* update address if it doesn't match */
+	if(!chipvpn_address_endpoint_match(&peer->address, address)) {
+		peer->address = *address;
+	}
+
+	/* promote session if remote peer uses new session, session must not be used after this */
+	if(session == &peer->next_session) {
+		chipvpn_peer_session_promote(peer);
+	}
+
+	if(size == 0) {
+		/* disarm PEER_ACK_OWE_TX because we received a keepalive */
+		PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
+	} else {
+		/* we owe remote a keepalive packet */
+		PEER_ACK_ARM(peer, PEER_ACK_OWE_RX);
+	}
 }
 
 bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address) {

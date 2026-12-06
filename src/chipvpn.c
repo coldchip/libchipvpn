@@ -218,24 +218,13 @@ static void chipvpn_handle_data(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 		return;
 	}
 
-	/* update address if it doesn't match */
-	if(!chipvpn_address_endpoint_match(&peer->address, address)) {
-		peer->address = *address;
-	}
+	/* authenticated, update peer state, session must not be used after this */
+	chipvpn_peer_recv_data(peer, session, address, payload_size);
 
-	/* promote session if remote peer uses new session, session must not be used after this */
-	if(session == &peer->next_session) {
-		chipvpn_peer_session_promote(peer);
-	}
-
-	/* keepalive packet, update timers */
+	/* keepalive packet, nothing to deliver */
 	if(payload_size == 0) {
-		chipvpn_peer_recv_keepalive(peer);
 		return;
 	}
-
-	/* we owe remote a keepalive packet */
-	PEER_ACK_ARM(peer, PEER_ACK_OWE_RX);
 
 	/* unpad plaintext to ip total length */
 	size_t unpadded = chipvpn_packet_unpad_ip(payload, payload_size);
@@ -319,46 +308,11 @@ static void chipvpn_service_device(chipvpn_t *vpn) {
 			continue;
 		}
 
-		peer->session.counter++;
-
-		chipvpn_packet_data_t header = {
-			.type    = CHIPVPN_PACKET_DATA,
-			.session = htole32(peer->session.outbound.id),
-			.counter = htole64(peer->session.counter)
-		};
-
-		/* attempt to encrypt packet */
-		uint8_t mac[POLY1305_MAC_SIZE];
-
-		bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-			peer->session.outbound.key, 
-			buffer, 
-			padded, 
-			peer->session.counter, 
-			NULL, 
-			0,
-			mac
-		);
-
-		if(!success) {
+		if(!chipvpn_peer_send_data(peer, &vpn->udp, buffer, padded)) {
 			continue;
 		}
 
-		/* remote peer owe us a keepalive or a packet */
-		PEER_ACK_ARM(peer, PEER_ACK_OWE_TX);
-
-		/* any outbound packet is considered sending a keepalive packet */
-		peer->last_transmission = chipvpn_get_tick();
-
 		peer->tx += r;
-
-		chipvpn_queue_vector_t vector[] = {
-			{ .data = &header, .size = sizeof(header) }, 
-			{ .data = buffer, .size = padded },
-			{ .data = mac, .size = sizeof(mac) }
-		};
-
-		chipvpn_queue_push_vector(&vpn->udp.tx_queue, vector, 3, &peer->address);
 	}
 }
 

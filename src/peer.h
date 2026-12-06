@@ -178,7 +178,8 @@ chipvpn_peer_t         *chipvpn_peer_create();
 
 bool                    chipvpn_peer_recv_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address);
 bool                    chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp,  chipvpn_address_t *address);
-void                    chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer);
+void                    chipvpn_peer_recv_data(chipvpn_peer_t *peer, chipvpn_noise_session_t *session, chipvpn_address_t *address, size_t size);
+bool                    chipvpn_peer_send_data(chipvpn_peer_t *peer, chipvpn_udp_t *udp, uint8_t *buffer, size_t size);
 
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 
