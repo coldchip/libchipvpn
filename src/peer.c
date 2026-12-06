@@ -4,7 +4,6 @@
 #include <string.h>
 #include <inttypes.h> 
 #include <stdio.h>
-#include <endian.h>
 #include "chipvpn.h"
 #include "packet.h"
 #include "device.h"
@@ -13,8 +12,7 @@
 #include "base64.h"
 #include "firewall.h"
 #include "noise.h"
-#include "cookie.h"
-#include "queue.h"
+#include "send.h"
 
 chipvpn_peer_t *chipvpn_peer_create() {
 	chipvpn_peer_t *peer = malloc(sizeof(chipvpn_peer_t));
@@ -39,32 +37,9 @@ chipvpn_peer_t *chipvpn_peer_create() {
 	return peer;
 }
 
-bool chipvpn_peer_send_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
-	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
-		return false;
-	}
-
-	chipvpn_packet_auth_t packet;
-	if(chipvpn_noise_produce_connect(device, peer, &packet) != CHIPVPN_NOISE_OK) {
-		return false;
-	}
-
-	/* mac1 & mac2 */
-	chipvpn_cookie_add_macs(peer, &packet, sizeof(packet));
-
-	/* update timers and clear pending passive keepalive */
-	peer->last_transmission = chipvpn_get_tick();
-	peer->last_initiation   = chipvpn_get_tick();
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
-
-	LOG_INFO("%p says: keying to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
-
-	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
-}
-
 bool chipvpn_peer_recv_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
 	/* authenticated */
-	if(!chipvpn_peer_send_auth_reply(peer, device, udp, address)) {
+	if(!chipvpn_send_response(peer, device, udp, address)) {
 		return false;
 	}
 
@@ -79,28 +54,6 @@ bool chipvpn_peer_recv_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, c
 	return true;
 }
 
-bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
-	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
-		return false;
-	}
-
-	chipvpn_packet_auth_reply_t packet;
-	if(chipvpn_noise_produce_reply(device, peer, &packet) != CHIPVPN_NOISE_OK) {
-		return false;
-	}
-
-	/* mac1 & mac2 */
-	chipvpn_cookie_add_macs(peer, &packet, sizeof(packet));
-
-	/* update timers and clear pending passive keepalive */
-	peer->last_transmission = chipvpn_get_tick();
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
-
-	LOG_INFO("%p says: replying auth to [%s:%u]\n", peer, chipvpn_address_to_char(address), address->port);
-
-	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
-}
-
 bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chipvpn_address_t *address) {
 	/* authenticated */
 	/* derive session and update peer state */
@@ -110,56 +63,12 @@ bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chip
 
 	/* promote session immediately and send confirming keepalive */
 	chipvpn_peer_session_promote(peer);
-	chipvpn_peer_send_keepalive(peer, udp);
+	chipvpn_send_keepalive(peer, udp);
 
 	LOG_INFO("%p says: hello\n", peer);
 	LOG_INFO("%p says: peer connected from [%s:%u]\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 
 	return true;
-}
-
-bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
-	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->session)) {
-		return false;
-	}
-
-	peer->session.counter++;
-
-	chipvpn_packet_data_t header = {
-		.type    = CHIPVPN_PACKET_DATA,
-		.session = htole32(peer->session.outbound.id),
-		.counter = htole64(peer->session.counter)
-	};
-
-	uint8_t empty[1] = {0};
-	uint8_t mac[CHACHA20_POLY1305_ENC_LEN(0)];
-
-	bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-		peer->session.outbound.key, 
-		empty, 
-		0, 
-		peer->session.counter, 
-		NULL, 
-		0,
-		mac
-	);
-
-	if(!success) {
-		return false;
-	}
-
-	/* disarm PEER_ACK_OWE_RX because we sent a keepalive */
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
-
-	/* any outbound packet is considered sending a keepalive packet */
-	peer->last_transmission = chipvpn_get_tick();
-
-	chipvpn_queue_vector_t vector[] = {
-		{ .data = &header, .size = sizeof(header) }, 
-		{ .data = mac, .size = sizeof(mac) }
-	};
-
-	return chipvpn_queue_push_vector(&udp->tx_queue, vector, 2, &peer->address) > 0;
 }
 
 void chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer) {
@@ -276,7 +185,7 @@ bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvp
 
 	/* whenever peer requires a rekey */
 	if(PEER_REKEY(peer)) {
-		chipvpn_peer_send_connect(
+		chipvpn_send_initiation(
 			peer, 
 			device, 
 			udp, 
@@ -286,7 +195,7 @@ bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvp
 
 	/* whenever peer requires a keepalive */
 	if(PEER_KEEPALIVE(peer)) {
-		chipvpn_peer_send_keepalive(peer, udp);
+		chipvpn_send_keepalive(peer, udp);
 	}
 
 	/* remove peer if it is ephemeral and has timeout */
