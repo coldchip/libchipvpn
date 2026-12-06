@@ -25,6 +25,7 @@ LIB_SOURCES = \
 	src/poly1305.c \
 	src/queue.c \
 	src/ratelimit.c \
+	src/send.c \
 	src/udp.c \
 	src/util.c
 

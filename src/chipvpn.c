@@ -15,6 +15,7 @@
 #include "noise.h"
 #include "cookie.h"
 #include "queue.h"
+#include "send.h"
 
 bool chipvpn_init(chipvpn_t *vpn, int ipc_fd) {
 	/* update cached time */
@@ -97,11 +98,8 @@ static bool chipvpn_validate_handshake(chipvpn_t *vpn, const void *packet, size_
 		return true;
 	}
 
-	if(status == CHIPVPN_COOKIE_REQUIRED && chipvpn_queue_push_acquire(&vpn->udp.tx_queue)) {
-		chipvpn_packet_cookie_t reply;
-		if(chipvpn_cookie_produce(&vpn->device, &reply, sender_index, mac1, address) == CHIPVPN_COOKIE_OK) {
-			chipvpn_queue_push(&vpn->udp.tx_queue, &reply, sizeof(reply), address);
-		}
+	if(status == CHIPVPN_COOKIE_REQUIRED) {
+		chipvpn_send_cookie(&vpn->device, &vpn->udp, sender_index, mac1, address);
 	}
 
 	return false;
@@ -304,7 +302,7 @@ static void chipvpn_service_device(chipvpn_t *vpn) {
 
 		/* lookup peer by the packet destination address (authentication) */
 		chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_ip(&vpn->device, &dst);
-		if(!peer || !SESSION_ACTIVE(&peer->session)) {
+		if(!peer) {
 			continue;
 		}
 
@@ -313,52 +311,7 @@ static void chipvpn_service_device(chipvpn_t *vpn) {
 			continue;
 		}
 
-		/* pad packet to multiple of 16, capped at size of MTU */
-		size_t padded = chipvpn_packet_pad_ip(buffer, r, vpn->device.mtu);
-		if(padded == 0) {
-			continue;
-		}
-
-		peer->session.counter++;
-
-		chipvpn_packet_data_t header = {
-			.type    = CHIPVPN_PACKET_DATA,
-			.session = htole32(peer->session.outbound.id),
-			.counter = htole64(peer->session.counter)
-		};
-
-		/* attempt to encrypt packet */
-		uint8_t mac[POLY1305_MAC_SIZE];
-
-		bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-			peer->session.outbound.key, 
-			buffer, 
-			padded, 
-			peer->session.counter, 
-			NULL, 
-			0,
-			mac
-		);
-
-		if(!success) {
-			continue;
-		}
-
-		/* remote peer owe us a keepalive or a packet */
-		PEER_ACK_ARM(peer, PEER_ACK_OWE_TX);
-
-		/* any outbound packet is considered sending a keepalive packet */
-		peer->last_transmission = chipvpn_get_tick();
-
-		peer->tx += r;
-
-		chipvpn_queue_vector_t vector[] = {
-			{ .data = &header, .size = sizeof(header) }, 
-			{ .data = buffer, .size = padded },
-			{ .data = mac, .size = sizeof(mac) }
-		};
-
-		chipvpn_queue_push_vector(&vpn->udp.tx_queue, vector, 3, &peer->address);
+		chipvpn_send_data(peer, &vpn->device, &vpn->udp, buffer, r);
 	}
 }
 
