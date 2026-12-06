@@ -62,23 +62,6 @@ bool chipvpn_peer_send_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chip
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
 
-bool chipvpn_peer_recv_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
-	/* authenticated */
-	if(!chipvpn_peer_send_auth_reply(peer, device, udp, address)) {
-		return false;
-	}
-
-	/* derive session and update peer state */
-	chipvpn_noise_begin_session(peer, false);
-	peer->address = *address;
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
-
-	LOG_INFO("%p says: hello\n", peer);
-	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
-
-	return true;
-}
-
 bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
 	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
 		return false;
@@ -99,23 +82,6 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 	LOG_INFO("%p says: replying auth to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
 
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
-}
-
-bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chipvpn_address_t *address) {
-	/* authenticated */
-	/* derive session and update peer state */
-	chipvpn_noise_begin_session(peer, true);
-	peer->address = *address;
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
-
-	/* promote session immediately and send confirming keepalive */
-	chipvpn_peer_session_promote(peer);
-	chipvpn_peer_send_keepalive(peer, udp);
-
-	LOG_INFO("%p says: hello\n", peer);
-	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
-
-	return true;
 }
 
 bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
@@ -160,11 +126,6 @@ bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
 	};
 
 	return chipvpn_queue_push_vector(&udp->tx_queue, vector, 2, &peer->address) > 0;
-}
-
-void chipvpn_peer_recv_keepalive(chipvpn_peer_t *peer) {
-	/* disarm PEER_ACK_OWE_TX because we received a keepalive */
-	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 }
 
 bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address) {

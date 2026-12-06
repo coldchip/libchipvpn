@@ -133,7 +133,18 @@ static void chipvpn_handle_auth(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 		return;
 	}
 
-	chipvpn_peer_recv_auth(peer, &vpn->device, &vpn->udp, address);
+	/* authenticated */
+	if(!chipvpn_peer_send_auth_reply(peer, &vpn->device, &vpn->udp, address)) {
+		return;
+	}
+
+	/* derive session and update peer state */
+	chipvpn_noise_begin_session(peer, false);
+	peer->address = *address;
+	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
+
+	LOG_INFO("%p says: hello\n", peer);
+	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 }
 
 /* handshake response to an initiation we just sent */
@@ -156,7 +167,18 @@ static void chipvpn_handle_auth_reply(chipvpn_t *vpn, uint8_t *buffer, size_t si
 		return;
 	}
 
-	chipvpn_peer_recv_auth_reply(peer, &vpn->udp, address);
+	/* authenticated */
+	/* derive session and update peer state */
+	chipvpn_noise_begin_session(peer, true);
+	peer->address = *address;
+	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
+
+	/* promote session immediately and send confirming keepalive */
+	chipvpn_peer_session_promote(peer);
+	chipvpn_peer_send_keepalive(peer, &vpn->udp);
+
+	LOG_INFO("%p says: hello\n", peer);
+	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 }
 
 /* cookie reply from an overloaded peer */
@@ -230,7 +252,8 @@ static void chipvpn_handle_data(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 
 	/* keepalive packet, update timers */
 	if(payload_size == 0) {
-		chipvpn_peer_recv_keepalive(peer);
+		/* disarm PEER_ACK_OWE_TX because we received a keepalive */
+		PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 		return;
 	}
 
