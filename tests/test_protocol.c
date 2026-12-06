@@ -196,7 +196,7 @@ static void test_end_to_end_tunnel_ipv4_and_ipv6(void) {
 	/* 1. Client initiates connect -> Server replies AUTH_REPLY -> Client promotes & sends keepalive -> Server promotes */
 	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
 	chipvpn_peer_t *p_on_s = (chipvpn_peer_t *)chipvpn_list_front(&server.vpn.device.peers);
-	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	TEST_ASSERT(chipvpn_peer_send_auth(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
 	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
 
 	chipvpn_service(&server.vpn);
@@ -278,7 +278,7 @@ static void test_tunnel_allowedips_and_firewall_drops(void) {
 	chipvpn_address_set_ip(&s_addr, "127.0.0.1"); s_addr.port = 51820;
 
 	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
-	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	TEST_ASSERT(chipvpn_peer_send_auth(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
 	shuttle_udp(&client, &server, &c_addr);
 	chipvpn_service(&server.vpn);
 	shuttle_udp(&server, &client, &s_addr);
@@ -354,7 +354,7 @@ static void test_endpoint_roaming_and_tamper_protection(void) {
 
 	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
 	chipvpn_peer_t *p_on_s = (chipvpn_peer_t *)chipvpn_list_front(&server.vpn.device.peers);
-	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	TEST_ASSERT(chipvpn_peer_send_auth(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
 	shuttle_udp(&client, &server, &c_addr);
 	chipvpn_service(&server.vpn);
 	shuttle_udp(&server, &client, &s_addr);
@@ -422,7 +422,7 @@ static void test_dynamic_ipc_auth_and_replay(void) {
 
 	/* Unknown client sends AUTH -> server emits AUTH <pubkey> <replay> on IPC */
 	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
-	TEST_ASSERT(chipvpn_peer_send_connect(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
+	TEST_ASSERT(chipvpn_peer_send_auth(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
 	shuttle_udp(&client, &server, &c_addr);
 	chipvpn_service(&server.vpn);
 

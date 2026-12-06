@@ -133,7 +133,7 @@ static void chipvpn_handle_auth(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 		return;
 	}
 
-	chipvpn_peer_recv_connect(peer, &vpn->device, &vpn->udp, address);
+	chipvpn_peer_recv_auth(peer, &vpn->device, &vpn->udp, address);
 }
 
 /* handshake response to an initiation we just sent */

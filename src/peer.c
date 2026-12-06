@@ -5,7 +5,7 @@
 #include <inttypes.h> 
 #include <stdio.h>
 #include <endian.h>
-#include "chipvpn.h"
+#include "udp.h"
 #include "packet.h"
 #include "device.h"
 #include "util.h"
@@ -39,7 +39,7 @@ chipvpn_peer_t *chipvpn_peer_create() {
 	return peer;
 }
 
-bool chipvpn_peer_send_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
+bool chipvpn_peer_send_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
 	if(!chipvpn_queue_push_acquire(&udp->tx_queue)) {
 		return false;
 	}
@@ -62,7 +62,7 @@ bool chipvpn_peer_send_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, c
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
 
-bool chipvpn_peer_recv_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
+bool chipvpn_peer_recv_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address) {
 	/* authenticated */
 	if(!chipvpn_peer_send_auth_reply(peer, device, udp, address)) {
 		return false;
@@ -74,7 +74,7 @@ bool chipvpn_peer_recv_connect(chipvpn_peer_t *peer, chipvpn_device_t *device, c
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
 	LOG_INFO("%p says: hello\n", peer);
-	LOG_INFO("%p says: peer connected from [%s:%u]\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
+	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 
 	return true;
 }
@@ -96,7 +96,7 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 	peer->last_transmission = chipvpn_get_tick();
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
 
-	LOG_INFO("%p says: replying auth to [%s:%u]\n", peer, chipvpn_address_to_char(address), address->port);
+	LOG_INFO("%p says: replying auth to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
 
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
@@ -113,7 +113,7 @@ bool chipvpn_peer_recv_auth_reply(chipvpn_peer_t *peer, chipvpn_udp_t *udp, chip
 	chipvpn_peer_send_keepalive(peer, udp);
 
 	LOG_INFO("%p says: hello\n", peer);
-	LOG_INFO("%p says: peer connected from [%s:%u]\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
+	LOG_INFO("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
 
 	return true;
 }
@@ -132,7 +132,7 @@ bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
 	};
 
 	uint8_t empty[1] = {0};
-	uint8_t mac[CHACHA20_POLY1305_ENC_LEN(0)];
+	uint8_t mac[POLY1305_MAC_SIZE];
 
 	bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
 		peer->session.outbound.key, 
@@ -276,7 +276,7 @@ bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvp
 
 	/* whenever peer requires a rekey */
 	if(PEER_REKEY(peer)) {
-		chipvpn_peer_send_connect(
+		chipvpn_peer_send_auth(
 			peer, 
 			device, 
 			udp, 

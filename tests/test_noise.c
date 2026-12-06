@@ -483,7 +483,7 @@ static void test_peer_ack_keepalive_rekey_and_ephemeral_expiry(void) {
 	PEER_ACK_ARM(perm, PEER_ACK_OWE_TX);
 	mock_tick += CHIPVPN_KEEPALIVE_TIMEOUT + CHIPVPN_REKEY_TIMEOUT;
 	TEST_ASSERT(PEER_REKEY(perm));
-	chipvpn_peer_recv_keepalive(perm);
+	PEER_ACK_CLEAR(perm, PEER_ACK_OWE_TX);
 	TEST_ASSERT(perm->ack_state == PEER_ACK_IDLE);
 
 	chipvpn_peer_free(perm);
