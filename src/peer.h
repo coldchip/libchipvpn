@@ -19,6 +19,7 @@ extern "C"
 #include "curve25519.h"
 #include "blake2s.h"
 #include "noise.h"
+#include "types.h"
 #include "util.h"
 
 /* peer timers (wireguard compliant) */
@@ -124,7 +125,7 @@ enum {
 
 #define PEER_MAX_ALLOWEDIPS 128
 
-typedef struct chipvpn_peer {
+struct chipvpn_peer {
 	chipvpn_list_node_t node;
 
 	/* handshake and ephemerals */
@@ -172,7 +173,7 @@ typedef struct chipvpn_peer {
 	uint64_t last_ack;
 	/* keepalive timeout state that dictates the next timeout action */
 	int ack_state;
-} chipvpn_peer_t;
+};
 
 chipvpn_peer_t         *chipvpn_peer_create();
 

@@ -19,6 +19,7 @@ extern "C"
 #include <net/if.h>
 #include "queue.h"
 #include "ratelimit.h"
+#include "types.h"
 #include "noise.h"
 #include "cookie.h"
 
@@ -29,7 +30,7 @@ extern "C"
 #define TUNSETPERSIST _IOW('T', 203, int)
 #endif
 
-typedef struct chipvpn_device {
+struct chipvpn_device {
 	chipvpn_list_node_t node;
 	int fd;
 	char dev[IF_NAMESIZE];
@@ -50,7 +51,7 @@ typedef struct chipvpn_device {
 
 	char *postup;
 	char *postdown;
-} chipvpn_device_t;
+};
 
 bool                    chipvpn_device_init(chipvpn_device_t *device);
 
