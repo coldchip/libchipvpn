@@ -2,8 +2,6 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
-#include <inttypes.h> 
-#include <stdio.h>
 #include <endian.h>
 #include "udp.h"
 #include "packet.h"
@@ -57,7 +55,7 @@ bool chipvpn_peer_send_auth(chipvpn_peer_t *peer, chipvpn_device_t *device, chip
 	peer->last_initiation   = chipvpn_get_tick();
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
 
-	LOG_INFO("%p says: keying to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
+	LOG_DEBUG("%p says: keying to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
 
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
@@ -79,7 +77,7 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 	peer->last_transmission = chipvpn_get_tick();
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_RX);
 
-	LOG_INFO("%p says: replying auth to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
+	LOG_DEBUG("%p says: replying auth to [%s]:%u\n", peer, chipvpn_address_to_char(address), address->port);
 
 	return chipvpn_queue_push(&udp->tx_queue, &packet, sizeof(packet), address) > 0;
 }
@@ -133,7 +131,7 @@ bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *dev
 		return false;
 	}
 
-	chipvpn_noise_begin_session(peer, initiator);
+	chipvpn_noise_begin_session(&peer->next_session, peer, initiator);
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
@@ -159,18 +157,18 @@ bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address
 
 void chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer) {
 	if(peer->prev_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->prev_session)) {
-		LOG_INFO("%p says: clearing expired prev session\n", peer);
-		chipvpn_secure_zero(&peer->prev_session, sizeof(peer->prev_session));
+		LOG_DEBUG("%p says: clearing expired prev session\n", peer);
+		chipvpn_noise_clear_session(&peer->prev_session);
 	}
 
 	if(peer->session.last_created != 0ULL && !SESSION_ACTIVE(&peer->session)) {
-		LOG_INFO("%p says: clearing expired session\n", peer);
-		chipvpn_secure_zero(&peer->session, sizeof(peer->session));
+		LOG_DEBUG("%p says: clearing expired session\n", peer);
+		chipvpn_noise_clear_session(&peer->session);
 	}
 
 	if(peer->next_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->next_session)) {
-		LOG_INFO("%p says: clearing expired next session\n", peer);
-		chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
+		LOG_DEBUG("%p says: clearing expired next session\n", peer);
+		chipvpn_noise_clear_session(&peer->next_session);
 	}
 }
 
@@ -237,22 +235,12 @@ void chipvpn_peer_session_promote(chipvpn_peer_t *peer) {
 	peer->session      = peer->next_session;
 
 	/* clear the already shifted session */
-	chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
+	chipvpn_noise_clear_session(&peer->next_session);
 }
 
 bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	/* peer lifecycle service */
 	chipvpn_peer_reset_expired_session(peer);
-
-	if(SESSION_ACTIVE(&peer->session)) {
-		char tx[128];
-		char rx[128];
-		strcpy(tx, chipvpn_format_bytes(peer->tx));
-		strcpy(rx, chipvpn_format_bytes(peer->rx));
-
-		LOG_INFO("%p says: peer alive, session age: [%" PRIu64 "] second(s)\n", peer, (chipvpn_get_tick() - peer->session.last_created) / 1000);
-		LOG_INFO("%p says: tx: [%s] rx: [%s]\n", peer, tx, rx);
-	}
 
 	/* whenever peer requires a rekey */
 	if(PEER_REKEY(peer)) {
