@@ -128,6 +128,25 @@ bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
 	return chipvpn_queue_push_vector(&udp->tx_queue, vector, 2, &peer->address) > 0;
 }
 
+bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address, bool initiator) {
+	if(!initiator && !chipvpn_peer_send_auth_reply(peer, device, udp, address)) {
+		return false;
+	}
+
+	chipvpn_noise_begin_session(peer, initiator);
+	peer->address = *address;
+	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
+
+	if(initiator) {
+		chipvpn_peer_session_promote(peer);
+		chipvpn_peer_send_keepalive(peer, udp);
+	}
+
+	LOG_DEBUG("%p says: peer connected from [%s]:%u\n", peer, chipvpn_address_to_char(&peer->address), peer->address.port);
+
+	return true;
+}
+
 bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address) {
 	for(size_t i = 0; i < peer->config.allow_size; i++) {
 		if(chipvpn_address_network_match(&peer->config.allow[i], address)) {

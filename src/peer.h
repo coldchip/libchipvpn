@@ -180,6 +180,8 @@ bool                    chipvpn_peer_send_auth(chipvpn_peer_t *peer, chipvpn_dev
 bool                    chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address);
 bool                    chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *socket);
 
+bool                    chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp, chipvpn_address_t *address, bool initiator);
+
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 
 void                    chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer);
