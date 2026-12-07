@@ -348,18 +348,19 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 	return CHIPVPN_NOISE_OK;
 }
 
-void chipvpn_noise_begin_session(chipvpn_noise_session_t *session, chipvpn_peer_t *peer, bool is_initiator) {
-	uint8_t *tx_key = is_initiator ? session->outbound.key : session->inbound.key;
-	uint8_t *rx_key = is_initiator ? session->inbound.key  : session->outbound.key;
+void chipvpn_noise_begin_session(chipvpn_peer_t *peer, bool is_initiator) {
+	chipvpn_noise_session_t *next = &peer->next_session;
+	uint8_t *tx_key = is_initiator ? next->outbound.key : next->inbound.key;
+	uint8_t *rx_key = is_initiator ? next->inbound.key  : next->outbound.key;
 	uint8_t empty[1] = {0};
 
 	chipvpn_noise_kdf2(tx_key, rx_key, peer->handshake.chain_key, empty, 0);
 
-	session->last_created = chipvpn_get_tick();
-	session->counter      = 0ULL;
-	session->inbound.id   = peer->handshake.inbound_id;
-	session->outbound.id  = peer->handshake.outbound_id;
-	chipvpn_bitmap_reset(&session->bitmap);
+	next->last_created = chipvpn_get_tick();
+	next->counter      = 0ULL;
+	next->inbound.id   = peer->handshake.inbound_id;
+	next->outbound.id  = peer->handshake.outbound_id;
+	chipvpn_bitmap_reset(&next->bitmap);
 
 	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
 }

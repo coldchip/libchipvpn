@@ -131,7 +131,7 @@ bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *dev
 		return false;
 	}
 
-	chipvpn_noise_begin_session(&peer->next_session, peer, initiator);
+	chipvpn_noise_begin_session(peer, initiator);
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
@@ -158,17 +158,17 @@ bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address
 void chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer) {
 	if(peer->prev_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->prev_session)) {
 		LOG_DEBUG("%p says: clearing expired prev session\n", peer);
-		chipvpn_noise_clear_session(&peer->prev_session);
+		chipvpn_secure_zero(&peer->prev_session, sizeof(peer->prev_session));
 	}
 
 	if(peer->session.last_created != 0ULL && !SESSION_ACTIVE(&peer->session)) {
 		LOG_DEBUG("%p says: clearing expired session\n", peer);
-		chipvpn_noise_clear_session(&peer->session);
+		chipvpn_secure_zero(&peer->session, sizeof(peer->session));
 	}
 
 	if(peer->next_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->next_session)) {
 		LOG_DEBUG("%p says: clearing expired next session\n", peer);
-		chipvpn_noise_clear_session(&peer->next_session);
+		chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
 	}
 }
 
@@ -235,7 +235,7 @@ void chipvpn_peer_session_promote(chipvpn_peer_t *peer) {
 	peer->session      = peer->next_session;
 
 	/* clear the already shifted session */
-	chipvpn_noise_clear_session(&peer->next_session);
+	chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
 }
 
 bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp) {

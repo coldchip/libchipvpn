@@ -75,8 +75,7 @@ int            chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_p
 int            chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, chipvpn_packet_auth_reply_t *packet);
 int            chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_reply_t *packet);
 
-void           chipvpn_noise_begin_session(chipvpn_noise_session_t *session, chipvpn_peer_t *peer, bool is_initiator);
-void           chipvpn_noise_clear_session(chipvpn_noise_session_t *session);
+void           chipvpn_noise_begin_session(chipvpn_peer_t *peer, bool is_initiator);
 
 #ifdef __cplusplus
 }
