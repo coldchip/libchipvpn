@@ -29,6 +29,31 @@ extern "C"
 #define TUNSETPERSIST _IOW('T', 203, int)
 #endif
 
+#define CHIPVPN_DASHBOARD_TOP_PEERS 5
+#define CHIPVPN_DASHBOARD_SIZE      2048
+
+#define DASHBOARD_STR_(x) #x
+#define DASHBOARD_STR(x)  DASHBOARD_STR_(x)
+
+/* 78 columns between the corners */
+#define DASHBOARD_RULE "──────────────────────────────────────────────────────────────────────────────"
+#define DASHBOARD_DIM  "\x1b[90m"
+#define DASHBOARD_EOL  "\x1b[0m\x1b[K\n"
+
+/* every line starts dim and ends reset, chipvpn_log_status drops the final newline */
+#define DASHBOARD_LINE(dash, fmt, ...) chipvpn_device_dashboard_append((dash), DASHBOARD_DIM fmt DASHBOARD_EOL, __VA_ARGS__)
+
+enum {
+	DASHBOARD_OFFLINE,
+	DASHBOARD_HANDSHAKING,
+	DASHBOARD_ONLINE
+};
+
+typedef struct {
+	char   buf[CHIPVPN_DASHBOARD_SIZE];
+	size_t len;
+} chipvpn_device_dashboard_t;
+
 typedef struct chipvpn_device {
 	chipvpn_list_node_t node;
 	int fd;

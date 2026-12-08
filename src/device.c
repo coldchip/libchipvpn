@@ -152,26 +152,6 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	return NULL;
 }
 
-#define CHIPVPN_DASHBOARD_TOP_PEERS 5
-#define CHIPVPN_DASHBOARD_SIZE      2048
-
-#define DASHBOARD_STR_(x) #x
-#define DASHBOARD_STR(x)  DASHBOARD_STR_(x)
-
-/* 78 columns between the corners */
-#define DASHBOARD_RULE "──────────────────────────────────────────────────────────────────────────────"
-#define DASHBOARD_DIM  "\x1b[90m"
-#define DASHBOARD_EOL  "\x1b[0m\x1b[K\n"
-
-/* every line starts dim and ends reset, chipvpn_log_status drops the final newline */
-#define DASHBOARD_LINE(dash, fmt, ...) chipvpn_device_dashboard_append((dash), DASHBOARD_DIM fmt DASHBOARD_EOL, __VA_ARGS__)
-
-enum {
-	DASHBOARD_OFFLINE,
-	DASHBOARD_HANDSHAKING,
-	DASHBOARD_ONLINE
-};
-
 static const char *const dashboard_led[] = {
 	[DASHBOARD_OFFLINE]     = "○",
 	[DASHBOARD_HANDSHAKING] = "\x1b[1;33m◌\x1b[0m",
@@ -183,11 +163,6 @@ static const char *const dashboard_label[] = {
 	[DASHBOARD_HANDSHAKING] = "handshaking",
 	[DASHBOARD_ONLINE]      = "online"
 };
-
-typedef struct {
-	char   buf[CHIPVPN_DASHBOARD_SIZE];
-	size_t len;
-} chipvpn_device_dashboard_t;
 
 /* append a whole line or nothing, so a full buffer never ends in half an escape sequence */
 static void chipvpn_device_dashboard_append(chipvpn_device_dashboard_t *dash, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -225,17 +200,20 @@ static void chipvpn_device_dashboard_endpoint(chipvpn_peer_t *peer, char *out, s
 	const char *ip = chipvpn_address_to_char(ep);
 
 	switch(ep->type) {
-		case CHIPVPN_ADDRESS_IPV4:
+		case CHIPVPN_ADDRESS_IPV4: {
 			snprintf(out, size, "%s:%u", ip, ep->port);
-			break;
-		case CHIPVPN_ADDRESS_IPV6:
+		}
+		break;
+		case CHIPVPN_ADDRESS_IPV6: {
 			if(snprintf(out, size, "[%s]:%u", ip, ep->port) > 21) {
 				snprintf(out, size, "[%.11s..]:%u", ip, ep->port);
 			}
-			break;
-		default:
+		}
+		break;
+		default: {
 			snprintf(out, size, "%s", dashboard_label[DASHBOARD_ONLINE]);
-			break;
+		}
+		break;
 	}
 }
 
