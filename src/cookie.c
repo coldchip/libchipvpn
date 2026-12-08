@@ -190,7 +190,6 @@ int chipvpn_cookie_consume(chipvpn_device_t *device, chipvpn_peer_t **peer_out, 
 	SECURE32 uint8_t key[CHACHA20_KEY_SIZE];
 	uint8_t cookie[CHIPVPN_COOKIE_SIZE];
 
-	/* cookie answers either our pending connect, or the reply that started our next session */
 	uint32_t receiver_index = le32toh(packet->receiver_index);
 
 	chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_handshake(device, receiver_index);
