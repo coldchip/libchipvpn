@@ -152,6 +152,169 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	return NULL;
 }
 
+#define CHIPVPN_DASHBOARD_TOP_PEERS 5
+
+static inline bool chipvpn_peer_is_handshaking(chipvpn_peer_t *peer) {
+	return peer->handshake.inbound_id != 0U || SESSION_ACTIVE(&peer->keyring.next);
+}
+
+static inline uint64_t chipvpn_peer_total_bytes(chipvpn_peer_t *peer) {
+	return (UINT64_MAX - peer->tx < peer->rx) ? UINT64_MAX : (peer->tx + peer->rx);
+}
+
+static bool chipvpn_peer_ranks_higher(chipvpn_peer_t *a, chipvpn_peer_t *b) {
+	bool a_on = SESSION_ACTIVE(&a->keyring.curr);
+	bool b_on = SESSION_ACTIVE(&b->keyring.curr);
+	if(a_on != b_on) {
+		return a_on;
+	}
+
+	bool a_hs = chipvpn_peer_is_handshaking(a);
+	bool b_hs = chipvpn_peer_is_handshaking(b);
+	if(a_hs != b_hs) {
+		return a_hs;
+	}
+
+	uint64_t a_bytes = chipvpn_peer_total_bytes(a);
+	uint64_t b_bytes = chipvpn_peer_total_bytes(b);
+	if(a_bytes != b_bytes) {
+		return a_bytes > b_bytes;
+	}
+
+	return a->keyring.curr.last_created > b->keyring.curr.last_created;
+}
+
+static void chipvpn_peer_format_status_endpoint(chipvpn_peer_t *peer, bool active, bool handshaking, char *out, size_t size) {
+	if(active) {
+		chipvpn_address_t *ep = (peer->address.type != CHIPVPN_ADDRESS_NONE)
+			? &peer->address
+			: &peer->config.endpoint;
+
+		if(ep->type != CHIPVPN_ADDRESS_NONE) {
+			const char *ip = chipvpn_address_to_char(ep);
+			int n = snprintf(
+				out,
+				size,
+				(ep->type == CHIPVPN_ADDRESS_IPV6) ? "[%s]:%u" : "%s:%u",
+				ip,
+				ep->port
+			);
+			if(n > 21 && ep->type == CHIPVPN_ADDRESS_IPV6) {
+				snprintf(out, size, "[%.11s..]:%u", ip, ep->port);
+			}
+			return;
+		}
+		snprintf(out, size, "online");
+		return;
+	}
+
+	snprintf(out, size, handshaking ? "handshaking" : "offline");
+}
+
+static void chipvpn_device_render_dashboard(
+	size_t peer_count,
+	size_t peer_total,
+	uint64_t total_tx,
+	uint64_t total_rx,
+	uint64_t uptime_sec,
+	chipvpn_peer_t **top,
+	size_t top_count
+) {
+	unsigned int hrs  = (unsigned int)(uptime_sec / 3600ULL);
+	unsigned int mins = (unsigned int)((uptime_sec % 3600ULL) / 60ULL);
+	unsigned int secs = (unsigned int)(uptime_sec % 60ULL);
+
+	char tx_buf[32];
+	char rx_buf[32];
+	snprintf(tx_buf, sizeof(tx_buf), "%s", chipvpn_format_bytes(total_tx));
+	snprintf(rx_buf, sizeof(rx_buf), "%s", chipvpn_format_bytes(total_rx));
+
+	char dash[1536];
+	size_t pos = 0;
+	int n;
+
+	if(peer_total > CHIPVPN_DASHBOARD_TOP_PEERS) {
+		n = snprintf(
+			dash,
+			sizeof(dash),
+			"\x1b[1;97;44m peers: %zu/%zu online (top %d) | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
+			peer_count,
+			peer_total,
+			CHIPVPN_DASHBOARD_TOP_PEERS,
+			tx_buf,
+			rx_buf,
+			hrs, mins, secs
+		);
+	} else {
+		n = snprintf(
+			dash,
+			sizeof(dash),
+			"\x1b[1;97;44m peers: %zu/%zu online | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
+			peer_count,
+			peer_total,
+			tx_buf,
+			rx_buf,
+			hrs, mins, secs
+		);
+	}
+
+	if(n <= 0) {
+		return;
+	}
+	pos = ((size_t)n < sizeof(dash)) ? (size_t)n : (sizeof(dash) - 1);
+
+	for(size_t i = 0; i < top_count && pos < sizeof(dash) - 1; i++) {
+		chipvpn_peer_t *peer = top[i];
+		bool active      = SESSION_ACTIVE(&peer->keyring.curr);
+		bool handshaking = !active && chipvpn_peer_is_handshaking(peer);
+
+		char pub_b64[64] = {0};
+		char pub_short[24];
+		b64_encode(peer->config.static_public, CURVE25519_KEY_SIZE, (uint8_t *)pub_b64);
+		snprintf(pub_short, sizeof(pub_short), "%.8s..%.6s", pub_b64, pub_b64 + 38);
+
+		char ep_buf[32];
+		chipvpn_peer_format_status_endpoint(peer, active, handshaking, ep_buf, sizeof(ep_buf));
+
+		snprintf(tx_buf, sizeof(tx_buf), "%s", chipvpn_format_bytes(peer->tx));
+		snprintf(rx_buf, sizeof(rx_buf), "%s", chipvpn_format_bytes(peer->rx));
+
+		if(active || handshaking) {
+			const char *led = active ? "\x1b[1;32m●\x1b[0m" : "\x1b[1;33m◌\x1b[0m";
+			n = snprintf(
+				dash + pos,
+				sizeof(dash) - pos,
+				"\n\x1b[90m%zu.\x1b[0m %s %s \x1b[90m|\x1b[0m %-21.21s \x1b[90m|\x1b[0m tx: %10s \x1b[90m|\x1b[0m rx: %10s\x1b[K",
+				i + 1,
+				led,
+				pub_short,
+				ep_buf,
+				tx_buf,
+				rx_buf
+			);
+		} else {
+			n = snprintf(
+				dash + pos,
+				sizeof(dash) - pos,
+				"\n\x1b[90m%zu. ○ %s | %-21.21s | tx: %10s | rx: %10s\x1b[0m\x1b[K",
+				i + 1,
+				pub_short,
+				ep_buf,
+				tx_buf,
+				rx_buf
+			);
+		}
+
+		if(n <= 0) {
+			break;
+		}
+		size_t rem = sizeof(dash) - pos - 1;
+		pos += ((size_t)n < rem) ? (size_t)n : rem;
+	}
+
+	chipvpn_log_status("%s", dash);
+}
+
 void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	static uint64_t last_service = 0ULL;
 	static uint64_t start_tick   = 0ULL;
@@ -168,10 +331,13 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 
 	last_service = now;
 
+	const bool show_status = chipvpn_log_status_enabled();
 	size_t peer_count = 0;
 	size_t peer_total = 0;
 	uint64_t total_rx = 0ULL;
 	uint64_t total_tx = 0ULL;
+	chipvpn_peer_t *top[CHIPVPN_DASHBOARD_TOP_PEERS] = {0};
+	size_t top_count = 0;
 
 	chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers);
 
@@ -185,32 +351,42 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 			continue;
 		}
 
-		peer_count += SESSION_ACTIVE(&peer->keyring.curr);
-		peer_total++;
-		total_rx += peer->rx;
-		total_tx += peer->tx;
+		if(show_status) {
+			peer_count += SESSION_ACTIVE(&peer->keyring.curr);
+			peer_total++;
+			total_rx += peer->rx;
+			total_tx += peer->tx;
+
+			size_t slot = top_count;
+			if(slot < CHIPVPN_DASHBOARD_TOP_PEERS) {
+				top_count++;
+			} else if(!chipvpn_peer_ranks_higher(peer, top[CHIPVPN_DASHBOARD_TOP_PEERS - 1])) {
+				slot = CHIPVPN_DASHBOARD_TOP_PEERS;
+			} else {
+				slot = CHIPVPN_DASHBOARD_TOP_PEERS - 1;
+			}
+
+			if(slot < CHIPVPN_DASHBOARD_TOP_PEERS) {
+				while(slot > 0 && chipvpn_peer_ranks_higher(peer, top[slot - 1])) {
+					top[slot] = top[slot - 1];
+					slot--;
+				}
+				top[slot] = peer;
+			}
+		}
 	}
 
-	uint64_t up = (now - start_tick) / 1000ULL;
-	unsigned int hrs  = (unsigned int)(up / 3600ULL);
-	unsigned int mins = (unsigned int)((up % 3600ULL) / 60ULL);
-	unsigned int secs = (unsigned int)(up % 60ULL);
-
-	char tx_buf[32];
-	char rx_buf[32];
-	
-
-	strcpy(tx_buf, chipvpn_format_bytes(total_tx));
-	strcpy(rx_buf, chipvpn_format_bytes(total_rx));
-
-	chipvpn_log_status(
-		"\x1b[1;97;44m peers: %zu/%zu online | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
-		peer_count,
-		peer_total,
-		tx_buf,
-		rx_buf,
-		hrs, mins, secs
-	);
+	if(show_status) {
+		chipvpn_device_render_dashboard(
+			peer_count,
+			peer_total,
+			total_tx,
+			total_rx,
+			(now - start_tick) / 1000ULL,
+			top,
+			top_count
+		);
+	}
 }
 
 bool chipvpn_device_set_postup(chipvpn_device_t *device, const char *command) {
