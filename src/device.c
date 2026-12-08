@@ -153,31 +153,15 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 
 #define CHIPVPN_DASHBOARD_TOP_PEERS 5
 
-static inline bool chipvpn_peer_is_handshaking(chipvpn_peer_t *peer) {
+static inline bool chipvpn_device_dashboard_peer_handshaking(chipvpn_peer_t *peer) {
 	return peer->handshake.inbound_id != 0U || SESSION_ACTIVE(&peer->keyring.next);
 }
 
-static inline uint64_t chipvpn_peer_total_bytes(chipvpn_peer_t *peer) {
+static inline uint64_t chipvpn_device_dashboard_peer_bytes(chipvpn_peer_t *peer) {
 	return (UINT64_MAX - peer->tx < peer->rx) ? UINT64_MAX : (peer->tx + peer->rx);
 }
 
-static bool chipvpn_peer_ranks_higher(chipvpn_peer_t *a, chipvpn_peer_t *b) {
-	int a_tier = SESSION_ACTIVE(&a->keyring.curr) ? 2 : (chipvpn_peer_is_handshaking(a) ? 1 : 0);
-	int b_tier = SESSION_ACTIVE(&b->keyring.curr) ? 2 : (chipvpn_peer_is_handshaking(b) ? 1 : 0);
-	if(a_tier != b_tier) {
-		return a_tier > b_tier;
-	}
-
-	uint64_t a_bytes = chipvpn_peer_total_bytes(a);
-	uint64_t b_bytes = chipvpn_peer_total_bytes(b);
-	if(a_bytes != b_bytes) {
-		return a_bytes > b_bytes;
-	}
-
-	return a->keyring.curr.last_created > b->keyring.curr.last_created;
-}
-
-static void chipvpn_peer_format_status_endpoint(chipvpn_peer_t *peer, bool active, bool handshaking, char *out, size_t size) {
+static void chipvpn_device_dashboard_format_endpoint(chipvpn_peer_t *peer, bool active, bool handshaking, char *out, size_t size) {
 	if(active) {
 		chipvpn_address_t *ep = (peer->address.type != CHIPVPN_ADDRESS_NONE)
 			? &peer->address
@@ -204,7 +188,7 @@ static void chipvpn_peer_format_status_endpoint(chipvpn_peer_t *peer, bool activ
 	snprintf(out, size, handshaking ? "handshaking" : "offline");
 }
 
-static void chipvpn_device_render_dashboard(chipvpn_peer_t **top, size_t top_count) {
+static void chipvpn_device_dashboard_render(chipvpn_peer_t **top, size_t top_count) {
 	uint64_t now = chipvpn_get_tick();
 
 	char tx_buf[32];
@@ -240,7 +224,7 @@ static void chipvpn_device_render_dashboard(chipvpn_peer_t **top, size_t top_cou
 	for(size_t i = 0; i < top_count && pos < sizeof(dash) - 1; i++) {
 		chipvpn_peer_t *peer = top[i];
 		bool active      = SESSION_ACTIVE(&peer->keyring.curr);
-		bool handshaking = !active && chipvpn_peer_is_handshaking(peer);
+		bool handshaking = !active && chipvpn_device_dashboard_peer_handshaking(peer);
 
 		char pub_b64[64] = {0};
 		char pub_short[24];
@@ -249,7 +233,7 @@ static void chipvpn_device_render_dashboard(chipvpn_peer_t **top, size_t top_cou
 		b64_encode(peer->config.static_public, CURVE25519_KEY_SIZE, (uint8_t *)pub_b64);
 		snprintf(pub_short, sizeof(pub_short), "%.8s..%.6s", pub_b64, pub_b64 + 38);
 
-		chipvpn_peer_format_status_endpoint(peer, active, handshaking, ep_buf, sizeof(ep_buf));
+		chipvpn_device_dashboard_format_endpoint(peer, active, handshaking, ep_buf, sizeof(ep_buf));
 
 		snprintf(tx_buf, sizeof(tx_buf), "%s", chipvpn_format_bytes(peer->tx));
 		snprintf(rx_buf, sizeof(rx_buf), "%s", chipvpn_format_bytes(peer->rx));
@@ -301,9 +285,9 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 
 	last_service = now;
 
-	const bool show_status = chipvpn_log_status_enabled();
+	const bool      show_status = chipvpn_log_status_enabled();
 	chipvpn_peer_t *top[CHIPVPN_DASHBOARD_TOP_PEERS] = {0};
-	size_t top_count = 0;
+	size_t          top_count = 0;
 
 	chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers);
 
@@ -317,28 +301,13 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 			continue;
 		}
 
-		if(show_status) {
-			size_t slot = top_count;
-			if(slot < CHIPVPN_DASHBOARD_TOP_PEERS) {
-				top_count++;
-			} else if(!chipvpn_peer_ranks_higher(peer, top[CHIPVPN_DASHBOARD_TOP_PEERS - 1])) {
-				slot = CHIPVPN_DASHBOARD_TOP_PEERS;
-			} else {
-				slot = CHIPVPN_DASHBOARD_TOP_PEERS - 1;
-			}
-
-			if(slot < CHIPVPN_DASHBOARD_TOP_PEERS) {
-				while(slot > 0 && chipvpn_peer_ranks_higher(peer, top[slot - 1])) {
-					top[slot] = top[slot - 1];
-					slot--;
-				}
-				top[slot] = peer;
-			}
+		if(show_status && top_count < CHIPVPN_DASHBOARD_TOP_PEERS) {
+			top[top_count++] = peer;
 		}
 	}
 
 	if(show_status) {
-		chipvpn_device_render_dashboard(
+		chipvpn_device_dashboard_render(
 			top,
 			top_count
 		);
