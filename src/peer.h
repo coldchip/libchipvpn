@@ -39,24 +39,24 @@ extern "C"
 
 /* sub-trigger predicates */
 #define PEER_OVERDUE_TX(peer) ( \
-	SESSION_ACTIVE(&(peer)->session.curr) && \
+	SESSION_ACTIVE(&(peer)->keyring.curr) && \
 	(peer)->ack_state == PEER_ACK_OWE_TX && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_OVERDUE_TX(peer)) \
 )
 
 #define PEER_OVERDUE_RX(peer) ( \
-	SESSION_ACTIVE(&(peer)->session.curr) && \
+	SESSION_ACTIVE(&(peer)->keyring.curr) && \
 	(peer)->ack_state == PEER_ACK_OWE_RX && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_OVERDUE_RX(peer)) \
 )
 
 #define PEER_PERIODIC_REKEY(peer) ( \
-	!SESSION_FRESH(&(peer)->session.curr) && \
+	!SESSION_FRESH(&(peer)->keyring.curr) && \
 	PEER_INITIATOR(peer) \
 )
 
 #define PEER_PERIODIC_KEEPALIVE(peer) ( \
-	SESSION_ACTIVE(&(peer)->session.curr) && \
+	SESSION_ACTIVE(&(peer)->keyring.curr) && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_KEEPALIVE(peer)) \
 )
 
@@ -75,7 +75,7 @@ extern "C"
 )
 
 #define PEER_EXPIRE(peer) ( \
-	!SESSION_ACTIVE(&(peer)->session.curr) && \
+	!SESSION_ACTIVE(&(peer)->keyring.curr) && \
 	(peer)->type == PEER_EPHEMERAL && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_EXPIRY(peer)) \
 )
@@ -117,8 +117,8 @@ typedef struct chipvpn_peer {
 	/* cookie received from the peer when it is overloaded */
 	chipvpn_cookie_t cookie;
 
-	/* sessions */
-	chipvpn_noise_session_ring_t session;
+	/* session keyring */
+	chipvpn_noise_keyring_t keyring;
 
 	chipvpn_address_t address;
 

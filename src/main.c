@@ -23,7 +23,6 @@ volatile sig_atomic_t quit = 0;
 void terminate(int type) {
 	(void)type;
 
-	LOG_INFO("interrupt received\n");
 	quit = 1;
 }
 
@@ -191,7 +190,7 @@ int chipvpn_auth_main(int argc, char const *argv[], int fd) {
 }
 
 int chipvpn_main(int fd) {
-	srand((unsigned int)time(NULL)); 
+	srand((unsigned int)time(NULL));
 
 	signal(SIGINT, terminate);
 	signal(SIGTERM, terminate);
@@ -201,23 +200,29 @@ int chipvpn_main(int fd) {
 
 	setbuf(stdout, 0);
 
+	chipvpn_log_tty_lock();
+
 	chipvpn_t vpn = {0};
 
 	if(!chipvpn_init(&vpn, fd)) {
-		LOG_ERR("unable to create initialise chipvpn\n");
-		exit(1);
+		chipvpn_log_tty_unlock();
+		LOG_ERR("unable to initialise chipvpn\n");
+		return 1;
 	}
 
 	while(!quit) {
 		chipvpn_poll(&vpn, 200);
-		chipvpn_service(&vpn);
+		if(!quit) {
+			chipvpn_service(&vpn);
+		}
 	}
 
-	LOG_INFO("cleanup\n");
+	chipvpn_log_tty_unlock();
+	LOG_INFO("interrupt received\n");
 
 	chipvpn_cleanup(&vpn);
 
-	LOG_INFO("shutting down\n"); 
+	LOG_INFO("exiting...\n");
 
 	return 0;
 }

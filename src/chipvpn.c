@@ -224,8 +224,8 @@ static void chipvpn_handle_data(chipvpn_t *vpn, uint8_t *buffer, size_t size, ch
 	}
 
 	/* promote session if remote peer uses new session, session must not be used after this */
-	if(session == &peer->session.next) {
-		chipvpn_noise_promote_session(&peer->session);
+	if(session == &peer->keyring.next) {
+		chipvpn_noise_promote_session(&peer->keyring);
 	}
 
 	/* keepalive packet, update timers */
@@ -305,7 +305,7 @@ static void chipvpn_service_device(chipvpn_t *vpn) {
 
 		/* lookup peer by the packet destination address (authentication) */
 		chipvpn_peer_t *peer = chipvpn_device_lookup_peer_by_ip(&vpn->device, &dst);
-		if(!peer || !SESSION_ACTIVE(&peer->session.curr)) {
+		if(!peer || !SESSION_ACTIVE(&peer->keyring.curr)) {
 			continue;
 		}
 
@@ -320,22 +320,22 @@ static void chipvpn_service_device(chipvpn_t *vpn) {
 			continue;
 		}
 
-		peer->session.curr.counter++;
+		peer->keyring.curr.counter++;
 
 		chipvpn_packet_data_t header = {
 			.type    = CHIPVPN_PACKET_DATA,
-			.session = htole32(peer->session.curr.outbound.id),
-			.counter = htole64(peer->session.curr.counter)
+			.session = htole32(peer->keyring.curr.outbound.id),
+			.counter = htole64(peer->keyring.curr.counter)
 		};
 
 		/* attempt to encrypt packet */
 		uint8_t mac[POLY1305_MAC_SIZE];
 
 		bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-			peer->session.curr.outbound.key, 
+			peer->keyring.curr.outbound.key, 
 			buffer, 
 			padded, 
-			peer->session.curr.counter, 
+			peer->keyring.curr.counter, 
 			NULL, 
 			0,
 			mac

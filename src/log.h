@@ -26,6 +26,13 @@ void chipvpn_log_set_fd(int fd);
 void chipvpn_log_set_color(bool enable);
 void chipvpn_log_set_callback(chipvpn_log_cb_t cb, void *userdata);
 
+void chipvpn_log_tty_lock(void);
+void chipvpn_log_tty_unlock(void);
+
+void chipvpn_log_status(const char *fmt, ...)
+	__attribute__((format(printf, 1, 2)));
+void chipvpn_log_status_clear(void);
+
 void chipvpn_log_write(int level, const char *fmt, ...)
 	__attribute__((format(printf, 2, 3)));
 

@@ -13,6 +13,7 @@
 #include "util.h"
 #include "base64.h"
 #include "log.h"
+#include "noise.h"
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <sys/ioctl.h>
@@ -139,7 +140,7 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	for(chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers); p != chipvpn_list_end(&device->peers); p = chipvpn_list_next(p)) {
 		chipvpn_peer_t *peer = (chipvpn_peer_t*)p;
 
-		chipvpn_noise_session_t *session = chipvpn_noise_lookup_session(&peer->session, session_id);
+		chipvpn_noise_session_t *session = chipvpn_noise_lookup_session(&peer->keyring, session_id);
 		if(session) {
 			if(session_out) {
 				*session_out = session;
@@ -153,24 +154,63 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 
 void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	static uint64_t last_service = 0ULL;
+	static uint64_t start_tick   = 0ULL;
 
-	if(GTEQ(chipvpn_get_tick(), last_service + 500ULL)) {
-		last_service = chipvpn_get_tick();
+	uint64_t now = chipvpn_get_tick();
 
-		chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers);
-
-		while(p != chipvpn_list_end(&device->peers)) {
-			chipvpn_peer_t *peer = (chipvpn_peer_t*)p;
-
-			p = chipvpn_list_next(p);
-
-			if(!chipvpn_peer_service(peer, device, udp)) {
-				chipvpn_list_remove(&peer->node);
-				chipvpn_peer_free(peer);
-				continue;
-			}
-		}
+	if(!GTEQ(now, last_service + 500ULL)) {
+		return;
 	}
+
+	if(start_tick == 0ULL) {
+		start_tick = now;
+	}
+	
+	last_service = now;
+
+	size_t peer_count = 0;
+	size_t peer_total = 0;
+	uint64_t total_rx = 0ULL;
+	uint64_t total_tx = 0ULL;
+
+	chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers);
+
+	while(p != chipvpn_list_end(&device->peers)) {
+		chipvpn_peer_t *peer = (chipvpn_peer_t*)p;
+		p = chipvpn_list_next(p);
+
+		if(!chipvpn_peer_service(peer, device, udp)) {
+			chipvpn_list_remove(&peer->node);
+			chipvpn_peer_free(peer);
+			continue;
+		}
+
+		peer_count += SESSION_ACTIVE(&peer->keyring.curr);
+		peer_total++;
+		total_rx += peer->rx;
+		total_tx += peer->tx;
+	}
+
+	uint64_t up = (now - start_tick) / 1000ULL;
+	unsigned int hrs  = (unsigned int)(up / 3600ULL);
+	unsigned int mins = (unsigned int)((up % 3600ULL) / 60ULL);
+	unsigned int secs = (unsigned int)(up % 60ULL);
+
+	char tx_buf[32];
+	char rx_buf[32];
+	
+
+	strcpy(tx_buf, chipvpn_format_bytes(total_rx));
+	strcpy(rx_buf, chipvpn_format_bytes(total_tx));
+
+	chipvpn_log_status(
+		"\x1b[1;97;44m peers: %zu/%zu online | rx: %s | tx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
+		peer_count,
+		peer_total,
+		tx_buf,
+		rx_buf,
+		hrs, mins, secs
+	);
 }
 
 bool chipvpn_device_set_postup(chipvpn_device_t *device, const char *command) {

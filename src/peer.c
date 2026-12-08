@@ -83,26 +83,26 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 }
 
 bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
-	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->session.curr)) {
+	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->keyring.curr)) {
 		return false;
 	}
 
-	peer->session.curr.counter++;
+	peer->keyring.curr.counter++;
 
 	chipvpn_packet_data_t header = {
 		.type    = CHIPVPN_PACKET_DATA,
-		.session = htole32(peer->session.curr.outbound.id),
-		.counter = htole64(peer->session.curr.counter)
+		.session = htole32(peer->keyring.curr.outbound.id),
+		.counter = htole64(peer->keyring.curr.counter)
 	};
 
 	uint8_t empty[1] = {0};
 	uint8_t mac[POLY1305_MAC_SIZE];
 
 	bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-		peer->session.curr.outbound.key, 
+		peer->keyring.curr.outbound.key, 
 		empty, 
 		0, 
-		peer->session.curr.counter, 
+		peer->keyring.curr.counter, 
 		NULL, 
 		0,
 		mac
@@ -131,12 +131,12 @@ bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *dev
 		return false;
 	}
 
-	chipvpn_noise_derive_session(&peer->session, &peer->handshake, initiator);
+	chipvpn_noise_derive_session(&peer->keyring, &peer->handshake, initiator);
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
 	if(initiator) {
-		chipvpn_noise_promote_session(&peer->session);
+		chipvpn_noise_promote_session(&peer->keyring);
 		chipvpn_peer_send_keepalive(peer, udp);
 	}
 
@@ -207,7 +207,7 @@ bool chipvpn_peer_set_psk(chipvpn_peer_t *peer, const char *key) {
 
 bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	/* peer lifecycle service */
-	chipvpn_noise_expire_session(&peer->session);
+	chipvpn_noise_expire_session(&peer->keyring);
 
 	/* whenever peer requires a rekey */
 	if(PEER_REKEY(peer)) {
