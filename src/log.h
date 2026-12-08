@@ -1,6 +1,11 @@
 #ifndef LOG_H
 #define LOG_H
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -29,6 +34,7 @@ void chipvpn_log_set_callback(chipvpn_log_cb_t cb, void *userdata);
 void chipvpn_log_tty_lock(void);
 void chipvpn_log_tty_unlock(void);
 
+bool chipvpn_log_status_enabled(void);
 void chipvpn_log_status(const char *fmt, ...)
 	__attribute__((format(printf, 1, 2)));
 void chipvpn_log_status_clear(void);
@@ -49,5 +55,9 @@ void chipvpn_log_write(int level, const char *fmt, ...)
 #define LOG_WARN(...)  CHIPVPN_LOG(CHIPVPN_LOG_WARN,  __VA_ARGS__)
 #define LOG_INFO(...)  CHIPVPN_LOG(CHIPVPN_LOG_INFO,  __VA_ARGS__)
 #define LOG_DEBUG(...) CHIPVPN_LOG(CHIPVPN_LOG_DEBUG, __VA_ARGS__)
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
