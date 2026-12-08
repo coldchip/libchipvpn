@@ -221,52 +221,40 @@ static void chipvpn_device_render_dashboard(size_t peer_count, size_t peer_total
 
 	char tx_buf[32];
 	char rx_buf[32];
-	snprintf(tx_buf, sizeof(tx_buf), "%s", chipvpn_format_bytes(total_tx));
-	snprintf(rx_buf, sizeof(rx_buf), "%s", chipvpn_format_bytes(total_rx));
-
-	char dash[1536];
-	int n;
-
-	if(peer_total > CHIPVPN_DASHBOARD_TOP_PEERS) {
-		n = snprintf(
-			dash,
-			sizeof(dash),
-			"\x1b[1;97;44m peers: %zu/%zu online (top %d) | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
-			peer_count,
-			peer_total,
-			CHIPVPN_DASHBOARD_TOP_PEERS,
-			tx_buf,
-			rx_buf,
-			hrs, mins, secs
-		);
-	} else {
-		n = snprintf(
-			dash,
-			sizeof(dash),
-			"\x1b[1;97;44m peers: %zu/%zu online | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
-			peer_count,
-			peer_total,
-			tx_buf,
-			rx_buf,
-			hrs, mins, secs
-		);
+	char dash[2048];
+	size_t pos = 0;
+	int n = snprintf(
+		dash,
+		sizeof(dash),
+		"\x1b[90m╭──────────────────────────────────────────────────────────────────────────────╮\x1b[0m\x1b[K\n"
+	);
+	if(n > 0) {
+		pos = ((size_t)n < sizeof(dash)) ? (size_t)n : (sizeof(dash) - 1);
 	}
 
-	if(n <= 0) {
-		return;
+	if(top_count > 0 && pos < sizeof(dash) - 1) {
+		n = snprintf(
+			dash + pos,
+			sizeof(dash) - pos,
+			"\x1b[90m│ %-2s    %-16s  %-21s  %10s  %10s  %5s │\x1b[0m\x1b[K\n"
+			"\x1b[90m├──────────────────────────────────────────────────────────────────────────────┤\x1b[0m\x1b[K\n",
+			"#", "PEER", "ENDPOINT", "TX", "RX", "HS"
+		);
+		if(n > 0) {
+			size_t rem = sizeof(dash) - pos - 1;
+			pos += ((size_t)n < rem) ? (size_t)n : rem;
+		}
 	}
-
-	size_t pos = ((size_t)n < sizeof(dash)) ? (size_t)n : (sizeof(dash) - 1);
 
 	for(size_t i = 0; i < top_count && pos < sizeof(dash) - 1; i++) {
 		chipvpn_peer_t *peer = top[i];
 		bool active      = SESSION_ACTIVE(&peer->keyring.curr);
 		bool handshaking = !active && chipvpn_peer_is_handshaking(peer);
 
-		char pub_b64[64]   = "-";
-		char pub_short[24] = "-";
-		char hs_buf[32]    = "-";
-		char ep_buf[32]    = "-";
+		char pub_b64[64] = {0};
+		char pub_short[24];
+		char hs_buf[32]  = "-";
+		char ep_buf[32];
 		b64_encode(peer->config.static_public, CURVE25519_KEY_SIZE, (uint8_t *)pub_b64);
 		snprintf(pub_short, sizeof(pub_short), "%.8s..%.6s", pub_b64, pub_b64 + 38);
 
@@ -284,14 +272,14 @@ static void chipvpn_device_render_dashboard(size_t peer_count, size_t peer_total
 			n = snprintf(
 				dash + pos,
 				sizeof(dash) - pos,
-				"\n\x1b[90m%zu.\x1b[0m %s %s \x1b[90m|\x1b[0m %-21.21s \x1b[90m|\x1b[0m tx: %10s \x1b[90m|\x1b[0m rx: %10s \x1b[90m|\x1b[0m hs: %6s\x1b[K",
+				"\x1b[90m│ %zu.\x1b[0m %s  %-16s  %-21.21s  %10s  %10s  \x1b[90m%5s │\x1b[0m\x1b[K\n",
 				i + 1, led, pub_short, ep_buf, tx_buf, rx_buf, hs_buf
 			);
 		} else {
 			n = snprintf(
 				dash + pos,
 				sizeof(dash) - pos,
-				"\n\x1b[90m%zu. ○ %s | %-21.21s | tx: %10s | rx: %10s | hs: %6s\x1b[0m\x1b[K",
+				"\x1b[90m│ %zu. ○  %-16s  %-21.21s  %10s  %10s  %5s │\x1b[0m\x1b[K\n",
 				i + 1, pub_short, ep_buf, tx_buf, rx_buf, hs_buf
 			);
 		}
@@ -299,9 +287,48 @@ static void chipvpn_device_render_dashboard(size_t peer_count, size_t peer_total
 		if(n <= 0) {
 			break;
 		}
-		
+
 		size_t rem = sizeof(dash) - pos - 1;
 		pos += ((size_t)n < rem) ? (size_t)n : rem;
+	}
+
+	if(top_count > 0 && pos < sizeof(dash) - 1) {
+		n = snprintf(
+			dash + pos,
+			sizeof(dash) - pos,
+			"\x1b[90m├──────────────────────────────────────────────────────────────────────────────┤\x1b[0m\x1b[K\n"
+		);
+		if(n > 0) {
+			size_t rem = sizeof(dash) - pos - 1;
+			pos += ((size_t)n < rem) ? (size_t)n : rem;
+		}
+	}
+
+	if(pos < sizeof(dash) - 1) {
+		snprintf(tx_buf, sizeof(tx_buf), "%s", chipvpn_format_bytes(total_tx));
+		snprintf(rx_buf, sizeof(rx_buf), "%s", chipvpn_format_bytes(total_rx));
+
+		const char *top_tag = (peer_total > CHIPVPN_DASHBOARD_TOP_PEERS) ? " (top 5)" : "";
+
+		int cols = snprintf(
+			NULL,
+			0,
+			"%zu/%zu online%s  .  tx %s  .  rx %s  .  up %02u:%02u:%02u",
+			peer_count, peer_total, top_tag, tx_buf, rx_buf, hrs, mins, secs
+		);
+		int pad = (cols > 0 && cols < 77) ? (77 - cols) : 1;
+
+		n = snprintf(
+			dash + pos,
+			sizeof(dash) - pos,
+			"\x1b[90m│\x1b[0m \x1b[1m%zu/%zu\x1b[0m \x1b[90monline%s  ·  tx\x1b[0m \x1b[1m%s\x1b[0m  \x1b[90m·  rx\x1b[0m \x1b[1m%s\x1b[0m  \x1b[90m·  up\x1b[0m \x1b[1m%02u:%02u:%02u\x1b[0m%*s\x1b[90m│\x1b[0m\x1b[K\n"
+			"\x1b[90m╰──────────────────────────────────────────────────────────────────────────────╯\x1b[0m\x1b[K",
+			peer_count, peer_total, top_tag, tx_buf, rx_buf, hrs, mins, secs, pad, ""
+		);
+	}
+
+	if(n <= 0 && pos == 0) {
+		return;
 	}
 
 	chipvpn_log_status("%s", dash);
