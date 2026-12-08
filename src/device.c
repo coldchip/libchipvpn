@@ -157,10 +157,6 @@ static inline bool chipvpn_device_dashboard_peer_handshaking(chipvpn_peer_t *pee
 	return peer->handshake.inbound_id != 0U || SESSION_ACTIVE(&peer->keyring.next);
 }
 
-static inline uint64_t chipvpn_device_dashboard_peer_bytes(chipvpn_peer_t *peer) {
-	return (UINT64_MAX - peer->tx < peer->rx) ? UINT64_MAX : (peer->tx + peer->rx);
-}
-
 static void chipvpn_device_dashboard_format_endpoint(chipvpn_peer_t *peer, bool active, bool handshaking, char *out, size_t size) {
 	if(active) {
 		chipvpn_address_t *ep = (peer->address.type != CHIPVPN_ADDRESS_NONE)
