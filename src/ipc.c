@@ -76,7 +76,8 @@ bool chipvpn_ipc_send_auth(chipvpn_ipc_t *ipc, const uint8_t *static_public, chi
 void chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int *max) {
 	if(chipvpn_queue_push_acquire(&ipc->rx_queue)) FD_SET(ipc->fd, rdset); else FD_CLR(ipc->fd, rdset);
 	if(chipvpn_queue_pop_acquire(&ipc->tx_queue))  FD_SET(ipc->fd, wdset); else FD_CLR(ipc->fd, wdset);
-	*max = ipc->fd;
+	
+	if(ipc->fd > *max) *max = ipc->fd;
 }
 
 void chipvpn_ipc_postselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset) {

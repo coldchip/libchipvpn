@@ -61,13 +61,9 @@ void chipvpn_poll(chipvpn_t *vpn, uint64_t timeout) {
 }
 
 void chipvpn_fdset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset, int *max) {
-	int device_max = 0, socket_max = 0, ipc_max = 0;
-
-	chipvpn_device_preselect(&vpn->device, rdset, wdset, &device_max);
-	chipvpn_udp_preselect(&vpn->udp,       rdset, wdset, &socket_max);
-	chipvpn_ipc_preselect(&vpn->ipc,       rdset, wdset, &ipc_max);
-
-	*max = MAX(device_max, MAX(socket_max, ipc_max));
+	chipvpn_device_preselect(&vpn->device, rdset, wdset, max);
+	chipvpn_udp_preselect(&vpn->udp,       rdset, wdset, max);
+	chipvpn_ipc_preselect(&vpn->ipc,       rdset, wdset, max);
 }
 
 void chipvpn_isset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset) {
