@@ -165,7 +165,7 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	if(start_tick == 0ULL) {
 		start_tick = now;
 	}
-	
+
 	last_service = now;
 
 	size_t peer_count = 0;
@@ -200,11 +200,11 @@ void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	char rx_buf[32];
 	
 
-	strcpy(tx_buf, chipvpn_format_bytes(total_rx));
-	strcpy(rx_buf, chipvpn_format_bytes(total_tx));
+	strcpy(tx_buf, chipvpn_format_bytes(total_tx));
+	strcpy(rx_buf, chipvpn_format_bytes(total_rx));
 
 	chipvpn_log_status(
-		"\x1b[1;97;44m peers: %zu/%zu online | rx: %s | tx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
+		"\x1b[1;97;44m peers: %zu/%zu online | tx: %s | rx: %s | up: %02u:%02u:%02u \x1b[K\x1b[0m",
 		peer_count,
 		peer_total,
 		tx_buf,

@@ -348,8 +348,8 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 	return CHIPVPN_NOISE_OK;
 }
 
-void chipvpn_noise_derive_session(chipvpn_noise_keyring_t *ring, chipvpn_noise_handshake_t *handshake, bool is_initiator) {
-	chipvpn_noise_session_t *next = &ring->next;
+void chipvpn_noise_derive_session(chipvpn_noise_keyring_t *keyring, chipvpn_noise_handshake_t *handshake, bool is_initiator) {
+	chipvpn_noise_session_t *next = &keyring->next;
 
 	uint8_t *k1 = is_initiator ? next->outbound.key : next->inbound.key;
 	uint8_t *k2 = is_initiator ? next->inbound.key  : next->outbound.key;
@@ -366,39 +366,39 @@ void chipvpn_noise_derive_session(chipvpn_noise_keyring_t *ring, chipvpn_noise_h
 	chipvpn_secure_zero(handshake, sizeof(*handshake));
 }
 
-chipvpn_noise_session_t *chipvpn_noise_lookup_session(chipvpn_noise_keyring_t *ring, uint32_t id) {
+chipvpn_noise_session_t *chipvpn_noise_lookup_session(chipvpn_noise_keyring_t *keyring, uint32_t id) {
 	if(id == 0) return NULL;
-	if(id == ring->curr.inbound.id && SESSION_ACTIVE(&ring->curr)) return &ring->curr;
-	if(id == ring->prev.inbound.id && SESSION_ACTIVE(&ring->prev)) return &ring->prev;
-	if(id == ring->next.inbound.id && SESSION_ACTIVE(&ring->next)) return &ring->next;
+	if(id == keyring->curr.inbound.id && SESSION_ACTIVE(&keyring->curr)) return &keyring->curr;
+	if(id == keyring->prev.inbound.id && SESSION_ACTIVE(&keyring->prev)) return &keyring->prev;
+	if(id == keyring->next.inbound.id && SESSION_ACTIVE(&keyring->next)) return &keyring->next;
 	return NULL;
 }
 
-bool chipvpn_noise_promote_session(chipvpn_noise_keyring_t *ring) {
-	if(!SESSION_ACTIVE(&ring->next)) {
+bool chipvpn_noise_promote_session(chipvpn_noise_keyring_t *keyring) {
+	if(!SESSION_ACTIVE(&keyring->next)) {
 		return false;
 	}
 
 	/* do a session rotation (shift next session to current session and current to previous) */
-	ring->prev = ring->curr;
-	ring->curr = ring->next;
+	keyring->prev = keyring->curr;
+	keyring->curr = keyring->next;
 
 	/* clear the already shifted session */
-	chipvpn_secure_zero(&ring->next, sizeof(ring->next));
+	chipvpn_secure_zero(&keyring->next, sizeof(keyring->next));
 
 	return true;
 }
 
-void chipvpn_noise_expire_session(chipvpn_noise_keyring_t *ring) {
-	if(ring->prev.last_created != 0ULL && !SESSION_ACTIVE(&ring->prev)) {
-		chipvpn_secure_zero(&ring->prev, sizeof(ring->prev));
+void chipvpn_noise_expire_session(chipvpn_noise_keyring_t *keyring) {
+	if(keyring->prev.last_created != 0ULL && !SESSION_ACTIVE(&keyring->prev)) {
+		chipvpn_secure_zero(&keyring->prev, sizeof(keyring->prev));
 	}
 
-	if(ring->curr.last_created != 0ULL && !SESSION_ACTIVE(&ring->curr)) {
-		chipvpn_secure_zero(&ring->curr, sizeof(ring->curr));
+	if(keyring->curr.last_created != 0ULL && !SESSION_ACTIVE(&keyring->curr)) {
+		chipvpn_secure_zero(&keyring->curr, sizeof(keyring->curr));
 	}
 
-	if(ring->next.last_created != 0ULL && !SESSION_ACTIVE(&ring->next)) {
-		chipvpn_secure_zero(&ring->next, sizeof(ring->next));
+	if(keyring->next.last_created != 0ULL && !SESSION_ACTIVE(&keyring->next)) {
+		chipvpn_secure_zero(&keyring->next, sizeof(keyring->next));
 	}
 }
