@@ -106,7 +106,7 @@ enum {
 	PEER_EPHEMERAL
 };
 
-#define PEER_MAX_ALLOWEDIPS 128
+#define PEER_MAX_ALLOWEDIPS 32
 
 typedef struct chipvpn_peer {
 	chipvpn_list_node_t node;
