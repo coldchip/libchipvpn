@@ -18,6 +18,24 @@ extern "C"
 typedef struct chipvpn_device chipvpn_device_t;
 typedef struct chipvpn_peer   chipvpn_peer_t;
 
+/* session timers (wireguard compliant) */
+#define CHIPVPN_REKEY_AFTER_TIME     120000ULL
+#define CHIPVPN_REJECT_AFTER_TIME    180000ULL
+
+/* session timer logic */
+#define SESSION_NEXT_STALE(session)    ((session)->last_created + CHIPVPN_REKEY_AFTER_TIME)
+#define SESSION_NEXT_INACTIVE(session) ((session)->last_created + CHIPVPN_REJECT_AFTER_TIME)
+
+#define SESSION_ACTIVE(session) ( \
+	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
+	LT(chipvpn_get_tick(), SESSION_NEXT_INACTIVE(session)) \
+)
+
+#define SESSION_FRESH(session) ( \
+	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
+	LT(chipvpn_get_tick(), SESSION_NEXT_STALE(session)) \
+)
+
 enum {
 	CHIPVPN_NOISE_OK = 0,
 	CHIPVPN_NOISE_ERR_INDEX,
@@ -49,6 +67,12 @@ typedef struct {
 } chipvpn_noise_session_t;
 
 typedef struct {
+	chipvpn_noise_session_t prev;
+	chipvpn_noise_session_t curr;
+	chipvpn_noise_session_t next;
+} chipvpn_noise_session_ring_t;
+
+typedef struct {
 	uint32_t outbound_id;
 	uint32_t inbound_id;
 
@@ -75,7 +99,9 @@ int            chipvpn_noise_consume_connect(chipvpn_device_t *device, chipvpn_p
 int            chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, chipvpn_packet_auth_reply_t *packet);
 int            chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_reply_t *packet);
 
-void           chipvpn_noise_begin_session(chipvpn_peer_t *peer, bool is_initiator);
+void           chipvpn_noise_begin_session(chipvpn_noise_session_ring_t *ring, chipvpn_noise_handshake_t *handshake, bool is_initiator);
+bool           chipvpn_noise_promote_session(chipvpn_noise_session_ring_t *ring);
+void           chipvpn_noise_expire_session(chipvpn_noise_session_ring_t *ring);
 
 #ifdef __cplusplus
 }

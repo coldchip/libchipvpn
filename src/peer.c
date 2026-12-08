@@ -83,26 +83,26 @@ bool chipvpn_peer_send_auth_reply(chipvpn_peer_t *peer, chipvpn_device_t *device
 }
 
 bool chipvpn_peer_send_keepalive(chipvpn_peer_t *peer, chipvpn_udp_t *udp) {
-	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->session)) {
+	if(!chipvpn_queue_push_acquire(&udp->tx_queue) || !SESSION_ACTIVE(&peer->session.curr)) {
 		return false;
 	}
 
-	peer->session.counter++;
+	peer->session.curr.counter++;
 
 	chipvpn_packet_data_t header = {
 		.type    = CHIPVPN_PACKET_DATA,
-		.session = htole32(peer->session.outbound.id),
-		.counter = htole64(peer->session.counter)
+		.session = htole32(peer->session.curr.outbound.id),
+		.counter = htole64(peer->session.curr.counter)
 	};
 
 	uint8_t empty[1] = {0};
 	uint8_t mac[POLY1305_MAC_SIZE];
 
 	bool success = chipvpn_crypto_chacha20_poly1305_encrypt(
-		peer->session.outbound.key, 
+		peer->session.curr.outbound.key, 
 		empty, 
 		0, 
-		peer->session.counter, 
+		peer->session.curr.counter, 
 		NULL, 
 		0,
 		mac
@@ -131,12 +131,12 @@ bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *dev
 		return false;
 	}
 
-	chipvpn_noise_begin_session(peer, initiator);
+	chipvpn_noise_begin_session(&peer->session, &peer->handshake, initiator);
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 
 	if(initiator) {
-		chipvpn_peer_session_promote(peer);
+		chipvpn_noise_promote_session(&peer->session);
 		chipvpn_peer_send_keepalive(peer, udp);
 	}
 
@@ -153,23 +153,6 @@ bool chipvpn_peer_allowip_match(chipvpn_peer_t *peer, chipvpn_address_t *address
 	}
 
 	return false;
-}
-
-void chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer) {
-	if(peer->prev_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->prev_session)) {
-		LOG_DEBUG("%p says: clearing expired prev session\n", peer);
-		chipvpn_secure_zero(&peer->prev_session, sizeof(peer->prev_session));
-	}
-
-	if(peer->session.last_created != 0ULL && !SESSION_ACTIVE(&peer->session)) {
-		LOG_DEBUG("%p says: clearing expired session\n", peer);
-		chipvpn_secure_zero(&peer->session, sizeof(peer->session));
-	}
-
-	if(peer->next_session.last_created != 0ULL && !SESSION_ACTIVE(&peer->next_session)) {
-		LOG_DEBUG("%p says: clearing expired next session\n", peer);
-		chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
-	}
 }
 
 bool chipvpn_peer_add_allowip(chipvpn_peer_t *peer, const char *address, uint8_t prefix) {
@@ -222,25 +205,9 @@ bool chipvpn_peer_set_psk(chipvpn_peer_t *peer, const char *key) {
 	return b64_decode((const uint8_t*)key, strlen(key), peer->config.psk) == BLAKE2S_HASH_SIZE;
 }
 
-void chipvpn_peer_session_promote(chipvpn_peer_t *peer) {
-	if(!SESSION_ACTIVE(&peer->next_session)) {
-		return;
-	}
-
-	/* reset has_mac1 because we'd just established a session */
-	peer->cookie.has_mac1 = false;
-
-	/* do a session rotation (shift next session to current session and current to previous) */
-	peer->prev_session = peer->session;
-	peer->session      = peer->next_session;
-
-	/* clear the already shifted session */
-	chipvpn_secure_zero(&peer->next_session, sizeof(peer->next_session));
-}
-
 bool chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp) {
 	/* peer lifecycle service */
-	chipvpn_peer_reset_expired_session(peer);
+	chipvpn_noise_expire_session(&peer->session);
 
 	/* whenever peer requires a rekey */
 	if(PEER_REKEY(peer)) {

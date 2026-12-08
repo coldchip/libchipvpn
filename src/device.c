@@ -143,23 +143,23 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	for(chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers); p != chipvpn_list_end(&device->peers); p = chipvpn_list_next(p)) {
 		chipvpn_peer_t *peer = (chipvpn_peer_t*)p;
 
-		if(session_id == peer->prev_session.inbound.id && SESSION_ACTIVE(&peer->prev_session)) {
+		if(session_id == peer->session.prev.inbound.id && SESSION_ACTIVE(&peer->session.prev)) {
 			if(session) {
-				*session = &peer->prev_session;
+				*session = &peer->session.prev;
 			}
 			return peer;
 		}
 
-		if(session_id == peer->session.inbound.id && SESSION_ACTIVE(&peer->session)) {
+		if(session_id == peer->session.curr.inbound.id && SESSION_ACTIVE(&peer->session.curr)) {
 			if(session) {
-				*session = &peer->session;
+				*session = &peer->session.curr;
 			}
 			return peer;
 		}
 
-		if(session_id == peer->next_session.inbound.id && SESSION_ACTIVE(&peer->next_session)) {
+		if(session_id == peer->session.next.inbound.id && SESSION_ACTIVE(&peer->session.next)) {
 			if(session) {
-				*session = &peer->next_session;
+				*session = &peer->session.next;
 			}
 			return peer;
 		}

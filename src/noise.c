@@ -348,23 +348,49 @@ int chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_
 	return CHIPVPN_NOISE_OK;
 }
 
-void chipvpn_noise_begin_session(chipvpn_peer_t *peer, bool is_initiator) {
-	chipvpn_noise_session_t *next = &peer->next_session;
-	uint8_t *tx_key = is_initiator ? next->outbound.key : next->inbound.key;
-	uint8_t *rx_key = is_initiator ? next->inbound.key  : next->outbound.key;
+void chipvpn_noise_begin_session(chipvpn_noise_session_ring_t *ring, chipvpn_noise_handshake_t *handshake, bool is_initiator) {
+	chipvpn_noise_session_t *next = &ring->next;
+
+	uint8_t *k1 = is_initiator ? next->outbound.key : next->inbound.key;
+	uint8_t *k2 = is_initiator ? next->inbound.key  : next->outbound.key;
 	uint8_t empty[1] = {0};
 
-	chipvpn_noise_kdf2(tx_key, rx_key, peer->handshake.chain_key, empty, 0);
+	chipvpn_noise_kdf2(k1, k2, handshake->chain_key, empty, 0);
 
 	next->last_created = chipvpn_get_tick();
 	next->counter      = 0ULL;
-	next->inbound.id   = peer->handshake.inbound_id;
-	next->outbound.id  = peer->handshake.outbound_id;
+	next->inbound.id   = handshake->inbound_id;
+	next->outbound.id  = handshake->outbound_id;
 	chipvpn_bitmap_reset(&next->bitmap);
 
-	chipvpn_secure_zero(&peer->handshake, sizeof(peer->handshake));
+	chipvpn_secure_zero(handshake, sizeof(*handshake));
 }
 
-void chipvpn_noise_clear_session(chipvpn_noise_session_t *session) {
-	chipvpn_secure_zero(session, sizeof(*session));
+bool chipvpn_noise_promote_session(chipvpn_noise_session_ring_t *ring) {
+	if(!SESSION_ACTIVE(&ring->next)) {
+		return false;
+	}
+
+	/* do a session rotation (shift next session to current session and current to previous) */
+	ring->prev = ring->curr;
+	ring->curr = ring->next;
+
+	/* clear the already shifted session */
+	chipvpn_secure_zero(&ring->next, sizeof(ring->next));
+
+	return true;
+}
+
+void chipvpn_noise_expire_session(chipvpn_noise_session_ring_t *ring) {
+	if(ring->prev.last_created != 0ULL && !SESSION_ACTIVE(&ring->prev)) {
+		chipvpn_secure_zero(&ring->prev, sizeof(ring->prev));
+	}
+
+	if(ring->curr.last_created != 0ULL && !SESSION_ACTIVE(&ring->curr)) {
+		chipvpn_secure_zero(&ring->curr, sizeof(ring->curr));
+	}
+
+	if(ring->next.last_created != 0ULL && !SESSION_ACTIVE(&ring->next)) {
+		chipvpn_secure_zero(&ring->next, sizeof(ring->next));
+	}
 }

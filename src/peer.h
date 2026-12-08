@@ -22,26 +22,10 @@ extern "C"
 #include "util.h"
 
 /* peer timers (wireguard compliant) */
-#define CHIPVPN_REKEY_AFTER_TIME     120000ULL
-#define CHIPVPN_REJECT_AFTER_TIME    180000ULL
 #define CHIPVPN_KEEPALIVE_TIMEOUT    10000ULL
 #define CHIPVPN_REKEY_TIMEOUT        5000ULL
 #define CHIPVPN_PERSISTENT_KEEPALIVE 20000ULL
 #define CHIPVPN_EPHEMERAL_EXPIRY     60000ULL
-
-/* session timer logic */
-#define SESSION_NEXT_STALE(session)    ((session)->last_created + CHIPVPN_REKEY_AFTER_TIME)
-#define SESSION_NEXT_INACTIVE(session) ((session)->last_created + CHIPVPN_REJECT_AFTER_TIME)
-
-#define SESSION_ACTIVE(session) ( \
-	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
-	LT(chipvpn_get_tick(), SESSION_NEXT_INACTIVE(session)) \
-)
-
-#define SESSION_FRESH(session) ( \
-	GTEQ(chipvpn_get_tick(), (session)->last_created) && \
-	LT(chipvpn_get_tick(), SESSION_NEXT_STALE(session)) \
-)
 
 /* peer timer logic */
 #define PEER_NEXT_OVERDUE_TX(peer) ((peer)->last_ack + CHIPVPN_KEEPALIVE_TIMEOUT + CHIPVPN_REKEY_TIMEOUT)
@@ -55,24 +39,24 @@ extern "C"
 
 /* sub-trigger predicates */
 #define PEER_OVERDUE_TX(peer) ( \
-	SESSION_ACTIVE(&(peer)->session) && \
+	SESSION_ACTIVE(&(peer)->session.curr) && \
 	(peer)->ack_state == PEER_ACK_OWE_TX && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_OVERDUE_TX(peer)) \
 )
 
 #define PEER_OVERDUE_RX(peer) ( \
-	SESSION_ACTIVE(&(peer)->session) && \
+	SESSION_ACTIVE(&(peer)->session.curr) && \
 	(peer)->ack_state == PEER_ACK_OWE_RX && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_OVERDUE_RX(peer)) \
 )
 
 #define PEER_PERIODIC_REKEY(peer) ( \
-	!SESSION_FRESH(&(peer)->session) && \
+	!SESSION_FRESH(&(peer)->session.curr) && \
 	PEER_INITIATOR(peer) \
 )
 
 #define PEER_PERIODIC_KEEPALIVE(peer) ( \
-	SESSION_ACTIVE(&(peer)->session) && \
+	SESSION_ACTIVE(&(peer)->session.curr) && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_KEEPALIVE(peer)) \
 )
 
@@ -91,7 +75,7 @@ extern "C"
 )
 
 #define PEER_EXPIRE(peer) ( \
-	!SESSION_ACTIVE(&(peer)->session) && \
+	!SESSION_ACTIVE(&(peer)->session.curr) && \
 	(peer)->type == PEER_EPHEMERAL && \
 	GTEQ(chipvpn_get_tick(), PEER_NEXT_EXPIRY(peer)) \
 )
@@ -134,9 +118,7 @@ typedef struct chipvpn_peer {
 	chipvpn_cookie_t cookie;
 
 	/* sessions */
-	chipvpn_noise_session_t prev_session;
-	chipvpn_noise_session_t session;
-	chipvpn_noise_session_t next_session;
+	chipvpn_noise_session_ring_t session;
 
 	chipvpn_address_t address;
 
@@ -184,13 +166,10 @@ bool                    chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, ch
 
 bool                    chipvpn_peer_allowip_match( chipvpn_peer_t *peer, chipvpn_address_t *address);
 
-void                    chipvpn_peer_reset_expired_session(chipvpn_peer_t *peer);
-
 bool                    chipvpn_peer_add_allowip(chipvpn_peer_t *peer, const char *address, uint8_t prefix);
 bool                    chipvpn_peer_set_endpoint(chipvpn_peer_t *peer, const char *address, uint16_t port);
 bool                    chipvpn_peer_set_public_key(chipvpn_peer_t *peer, const char *key);
 bool                    chipvpn_peer_set_psk(chipvpn_peer_t *peer, const char *key);
-void                    chipvpn_peer_session_promote(chipvpn_peer_t *peer);
 
 bool                    chipvpn_peer_service(chipvpn_peer_t *peer, chipvpn_device_t *device, chipvpn_udp_t *udp);
 
