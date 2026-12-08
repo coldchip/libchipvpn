@@ -366,6 +366,14 @@ void chipvpn_noise_begin_session(chipvpn_noise_session_ring_t *ring, chipvpn_noi
 	chipvpn_secure_zero(handshake, sizeof(*handshake));
 }
 
+chipvpn_noise_session_t *chipvpn_noise_lookup_session(chipvpn_noise_session_ring_t *ring, uint32_t id) {
+	if(id == 0) return NULL;
+	if(id == ring->curr.inbound.id && SESSION_ACTIVE(&ring->curr)) return &ring->curr;
+	if(id == ring->prev.inbound.id && SESSION_ACTIVE(&ring->prev)) return &ring->prev;
+	if(id == ring->next.inbound.id && SESSION_ACTIVE(&ring->next)) return &ring->next;
+	return NULL;
+}
+
 bool chipvpn_noise_promote_session(chipvpn_noise_session_ring_t *ring) {
 	if(!SESSION_ACTIVE(&ring->next)) {
 		return false;

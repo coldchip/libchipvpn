@@ -203,13 +203,14 @@ static void test_end_to_end_tunnel_ipv4_and_ipv6(void) {
 	TEST_ASSERT(shuttle_udp(&server, &client, &s_addr) == 1);
 
 	chipvpn_service(&client.vpn);
-	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session));
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session.curr));
 	/* confirming keepalive queued by client */
 	TEST_ASSERT(shuttle_udp(&client, &server, &c_addr) == 1);
 
 	chipvpn_service(&server.vpn);
-	TEST_ASSERT(SESSION_ACTIVE(&p_on_s->session));
-	TEST_ASSERT(!p_on_s->cookie.has_mac1);
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_s->session.curr));
+	TEST_ASSERT(!p_on_c->cookie.has_mac1);
+	TEST_ASSERT(p_on_s->cookie.has_mac1);
 
 	/* 2. Tunnel IPv4 packet client -> server */
 	uint8_t ip_in[128], ip_out[128];
@@ -454,7 +455,7 @@ static void test_dynamic_ipc_auth_and_replay(void) {
 	TEST_ASSERT(shuttle_udp(&server, &client, &s_addr) == 1);
 
 	chipvpn_service(&client.vpn);
-	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session));
+	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->session.curr));
 
 	node_cleanup(&client);
 	node_cleanup(&server);

@@ -135,7 +135,7 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_handshake(chipvpn_device_t *device
 	return NULL;
 }
 
-chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, chipvpn_noise_session_t **session, uint32_t session_id) {
+chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, chipvpn_noise_session_t **session_out, uint32_t session_id) {
 	if(session_id == 0) {
 		return NULL;
 	}
@@ -143,23 +143,10 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	for(chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers); p != chipvpn_list_end(&device->peers); p = chipvpn_list_next(p)) {
 		chipvpn_peer_t *peer = (chipvpn_peer_t*)p;
 
-		if(session_id == peer->session.prev.inbound.id && SESSION_ACTIVE(&peer->session.prev)) {
-			if(session) {
-				*session = &peer->session.prev;
-			}
-			return peer;
-		}
-
-		if(session_id == peer->session.curr.inbound.id && SESSION_ACTIVE(&peer->session.curr)) {
-			if(session) {
-				*session = &peer->session.curr;
-			}
-			return peer;
-		}
-
-		if(session_id == peer->session.next.inbound.id && SESSION_ACTIVE(&peer->session.next)) {
-			if(session) {
-				*session = &peer->session.next;
+		chipvpn_noise_session_t *session = chipvpn_noise_lookup_session(&peer->session, session_id);
+		if(session) {
+			if(session_out) {
+				*session_out = session;
 			}
 			return peer;
 		}
