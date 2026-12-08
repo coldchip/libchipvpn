@@ -131,7 +131,7 @@ bool chipvpn_peer_complete_handshake(chipvpn_peer_t *peer, chipvpn_device_t *dev
 		return false;
 	}
 
-	chipvpn_noise_begin_session(&peer->session, &peer->handshake, initiator);
+	chipvpn_noise_derive_session(&peer->session, &peer->handshake, initiator);
 	peer->address = *address;
 	PEER_ACK_CLEAR(peer, PEER_ACK_OWE_TX);
 

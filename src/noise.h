@@ -99,7 +99,7 @@ int                       chipvpn_noise_consume_connect(chipvpn_device_t *device
 int                       chipvpn_noise_produce_reply(chipvpn_device_t *device, chipvpn_peer_t *peer, chipvpn_packet_auth_reply_t *packet);
 int                       chipvpn_noise_consume_reply(chipvpn_device_t *device, chipvpn_peer_t **peer_out, chipvpn_packet_auth_reply_t *packet);
 
-void                      chipvpn_noise_begin_session(chipvpn_noise_session_ring_t *ring, chipvpn_noise_handshake_t *handshake, bool is_initiator);
+void                      chipvpn_noise_derive_session(chipvpn_noise_session_ring_t *ring, chipvpn_noise_handshake_t *handshake, bool is_initiator);
 chipvpn_noise_session_t  *chipvpn_noise_lookup_session(chipvpn_noise_session_ring_t *ring, uint32_t id);
 bool                      chipvpn_noise_promote_session(chipvpn_noise_session_ring_t *ring);
 void                      chipvpn_noise_expire_session(chipvpn_noise_session_ring_t *ring);

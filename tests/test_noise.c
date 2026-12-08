@@ -125,7 +125,7 @@ static void test_normal_handshake_and_psk(void) {
 	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_ERR_TIMESTAMP);
 
 	TEST_ASSERT(produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
-	chipvpn_noise_begin_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
+	chipvpn_noise_derive_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
 	TEST_ASSERT(fx.p_on_s->cookie.has_mac1);
 	TEST_ASSERT(chipvpn_cookie_check_mac1(&fx.c_dev, &reply, sizeof(reply)));
 
@@ -135,7 +135,7 @@ static void test_normal_handshake_and_psk(void) {
 	fx.p_on_c->config.psk[0] ^= 0xFF;
 
 	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply) == CHIPVPN_NOISE_OK);
-	chipvpn_noise_begin_session(&fx.p_on_c->session, &fx.p_on_c->handshake, true);
+	chipvpn_noise_derive_session(&fx.p_on_c->session, &fx.p_on_c->handshake, true);
 	TEST_ASSERT(chipvpn_noise_promote_session(&fx.p_on_c->session));
 	TEST_ASSERT(chipvpn_noise_promote_session(&fx.p_on_s->session));
 
@@ -254,7 +254,7 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	TEST_ASSERT(produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
-	chipvpn_noise_begin_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
+	chipvpn_noise_derive_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
 
 	/* overloaded initiator challenges AUTH_REPLY */
 	TEST_ASSERT(chipvpn_cookie_check_mac1(&fx.c_dev, &reply, sizeof(reply)));
@@ -269,7 +269,7 @@ static void test_bidirectional_auth_reply_cookie_and_expiry(void) {
 	TEST_ASSERT(produce_connect(&fx.c_dev, fx.p_on_c, &auth) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(chipvpn_noise_consume_connect(&fx.s_dev, &out, &auth, NULL) == CHIPVPN_NOISE_OK);
 	TEST_ASSERT(produce_reply(&fx.s_dev, fx.p_on_s, &reply) == CHIPVPN_NOISE_OK);
-	chipvpn_noise_begin_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
+	chipvpn_noise_derive_session(&fx.p_on_s->session, &fx.p_on_s->handshake, false);
 	TEST_ASSERT(chipvpn_cookie_check_mac2(&fx.c_dev, &reply, sizeof(reply), &fx.s_addr));
 	TEST_ASSERT(chipvpn_noise_consume_reply(&fx.c_dev, &out, &reply) == CHIPVPN_NOISE_OK);
 
