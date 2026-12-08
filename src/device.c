@@ -13,7 +13,6 @@
 #include "util.h"
 #include "base64.h"
 #include "log.h"
-#include "noise.h"
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <sys/ioctl.h>
