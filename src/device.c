@@ -258,22 +258,14 @@ static void chipvpn_device_render_dashboard(chipvpn_peer_t **top, size_t top_cou
 			snprintf(hs_buf, sizeof(hs_buf), "%llus", (unsigned long long)((now - peer->keyring.curr.last_created) / 1000ULL));
 		}
 
-		if(active || handshaking) {
-			const char *led = active ? "\x1b[1;32m●\x1b[0m" : "\x1b[1;33m◌\x1b[0m";
-			n = snprintf(
-				dash + pos,
-				sizeof(dash) - pos,
-				"\x1b[90m│ %zu.\x1b[0m %s  %-16s  %-21.21s  %10s  %10s  \x1b[90m%5s │\x1b[0m\x1b[K\n",
-				i + 1, led, pub_short, ep_buf, tx_buf, rx_buf, hs_buf
-			);
-		} else {
-			n = snprintf(
-				dash + pos,
-				sizeof(dash) - pos,
-				"\x1b[90m│ %zu. ○  %-16s  %-21.21s  %10s  %10s  %5s │\x1b[0m\x1b[K\n",
-				i + 1, pub_short, ep_buf, tx_buf, rx_buf, hs_buf
-			);
-		}
+		const char *led = active ? "\x1b[1;32m●\x1b[0m" : handshaking ? "\x1b[1;33m◌\x1b[0m" : "○";
+
+		n = snprintf(
+			dash + pos,
+			sizeof(dash) - pos,
+			"\x1b[90m│ %zu. %s  %-16s  %-21.21s  %10s  %10s  \x1b[90m%5s │\x1b[0m\x1b[K\n",
+			i + 1, led, pub_short, ep_buf, tx_buf, rx_buf, hs_buf
+		);
 
 		if(n <= 0) {
 			break;
