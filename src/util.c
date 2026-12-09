@@ -1,5 +1,4 @@
 #include "util.h"
-#include "log.h"
 #include "base64.h"
 #include "curve25519.h"
 #include "chacha20poly1305.h"

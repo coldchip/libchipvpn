@@ -242,29 +242,27 @@ static void chipvpn_device_dashboard_peer(size_t rank, chipvpn_peer_t *peer, uin
 	snprintf(tx, sizeof(tx), "%s", chipvpn_format_bytes(peer->tx));
 	snprintf(rx, sizeof(rx), "%s", chipvpn_format_bytes(peer->rx));
 
-	DASHBOARD_LINE("│ %zu. %s  %-16s  %-21.21s  %10s  %10s  " DASHBOARD_DIM "%5s │", rank, dashboard_status[state], key, ep, tx, rx, hs);
+	DASHBOARD_LINE("┃ %zu. %s  %-16s  %-21.21s  %10s  %10s  " DASHBOARD_DIM "%5s ┃", rank, dashboard_status[state], key, ep, tx, rx, hs);
 }
 
 static void chipvpn_device_dashboard_render(chipvpn_device_t *device) {
-	uint64_t now  = chipvpn_get_tick();
-	size_t   rank = 0;
-
 	dashboard_size      = 0;
 	dashboard_buffer[0] = '\0';
 
-	DASHBOARD_LINE("╭%s╮", DASHBOARD_RULE);
-	DASHBOARD_LINE("│ %-2s    %-16s  %-21s  %10s  %10s  %5s │", "#", "PEER (TOP " DASHBOARD_STR(CHIPVPN_DASHBOARD_TOP_PEERS) ")", "ENDPOINT", "TX", "RX", "HS");
-	DASHBOARD_LINE("├%s┤", DASHBOARD_RULE);
+	DASHBOARD_LINE("┏%s┓", DASHBOARD_RULE);
+	DASHBOARD_LINE("┃ " DASHBOARD_BOLD "%-2s    %-16s  %-21s  %10s  %10s  %5s" DASHBOARD_DIM " ┃", "#", "PEER (TOP " DASHBOARD_STR(CHIPVPN_DASHBOARD_TOP_PEERS) ")", "ENDPOINT", "TX", "RX", "HS");
+	DASHBOARD_LINE("┣%s┫", DASHBOARD_RULE);
 
+	size_t rank = 0;
 	for(chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers); p != chipvpn_list_end(&device->peers) && rank < CHIPVPN_DASHBOARD_TOP_PEERS; p = chipvpn_list_next(p)) {
-		chipvpn_device_dashboard_peer(++rank, (chipvpn_peer_t*)p, now);
+		chipvpn_device_dashboard_peer(++rank, (chipvpn_peer_t*)p, chipvpn_get_tick());
 	}
 
 	if(rank == 0) {
-		DASHBOARD_LINE("│ %-76s │", "no peers");
+		DASHBOARD_LINE("┃ %-76s ┃", "no peers");
 	}
 
-	DASHBOARD_LINE("╰%s╯", DASHBOARD_RULE);
+	DASHBOARD_LINE("┗%s┛", DASHBOARD_RULE);
 
 	chipvpn_log_status("%s", dashboard_buffer);
 }

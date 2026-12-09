@@ -35,8 +35,9 @@ extern "C"
 #define DASHBOARD_STR_(x) #x
 #define DASHBOARD_STR(x)  DASHBOARD_STR_(x)
 
-#define DASHBOARD_RULE "──────────────────────────────────────────────────────────────────────────────"
-#define DASHBOARD_DIM  "\x1b[90m"
+#define DASHBOARD_RULE "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+#define DASHBOARD_DIM  "\x1b[0;90m"
+#define DASHBOARD_BOLD "\x1b[0;1m"
 #define DASHBOARD_EOL  "\x1b[0m\x1b[K\n"
 
 enum {
