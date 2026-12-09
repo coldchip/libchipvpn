@@ -152,7 +152,7 @@ chipvpn_peer_t *chipvpn_device_lookup_peer_by_session(chipvpn_device_t *device, 
 	return NULL;
 }
 
-static const char *const dashboard_led[] = {
+static const char *const dashboard_status[] = {
 	[DASHBOARD_OFFLINE]     = "○",
 	[DASHBOARD_HANDSHAKING] = "\x1b[1;33m◌\x1b[0m",
 	[DASHBOARD_ONLINE]      = "\x1b[1;32m●\x1b[0m"
@@ -164,22 +164,25 @@ static const char *const dashboard_label[] = {
 	[DASHBOARD_ONLINE]      = "online"
 };
 
-/* append a whole line or nothing, so a full buffer never ends in half an escape sequence */
-static void chipvpn_device_dashboard_append(chipvpn_device_dashboard_t *dash, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void chipvpn_device_dashboard_append(chipvpn_device_dashboard_t *dash, const char *fmt, ...) {
-	size_t room = sizeof(dash->buf) - dash->len;
+static char   dashboard_buffer[CHIPVPN_DASHBOARD_SIZE];
+static size_t dashboard_size = 0;
+
+#define DASHBOARD_LINE(fmt, ...) chipvpn_device_dashboard_append(DASHBOARD_DIM fmt DASHBOARD_EOL, __VA_ARGS__)
+
+static __attribute__((format(printf, 1, 2))) void chipvpn_device_dashboard_append(const char *fmt, ...) {
+	size_t room = sizeof(dashboard_buffer) - dashboard_size;
 
 	va_list ap;
 	va_start(ap, fmt);
-	int n = vsnprintf(dash->buf + dash->len, room, fmt, ap);
+	int n = vsnprintf(dashboard_buffer + dashboard_size, room, fmt, ap);
 	va_end(ap);
 
 	if(n < 0 || (size_t)n >= room) {
-		dash->buf[dash->len] = '\0';
+		dashboard_buffer[dashboard_size] = '\0';
 		return;
 	}
 
-	dash->len += (size_t)n;
+	dashboard_size += (size_t)n;
 }
 
 static int chipvpn_device_dashboard_state(chipvpn_peer_t *peer) {
@@ -194,7 +197,6 @@ static int chipvpn_device_dashboard_state(chipvpn_peer_t *peer) {
 	return DASHBOARD_OFFLINE;
 }
 
-/* fits the 21-column endpoint field, long ipv6 addresses are shortened so the port stays visible */
 static void chipvpn_device_dashboard_endpoint(chipvpn_peer_t *peer, char *out, size_t size) {
 	chipvpn_address_t *ep = (peer->address.type != CHIPVPN_ADDRESS_NONE) ? &peer->address : &peer->config.endpoint;
 	const char *ip = chipvpn_address_to_char(ep);
@@ -217,7 +219,7 @@ static void chipvpn_device_dashboard_endpoint(chipvpn_peer_t *peer, char *out, s
 	}
 }
 
-static void chipvpn_device_dashboard_peer(chipvpn_device_dashboard_t *dash, size_t rank, chipvpn_peer_t *peer, uint64_t now) {
+static void chipvpn_device_dashboard_peer(size_t rank, chipvpn_peer_t *peer, uint64_t now) {
 	int state = chipvpn_device_dashboard_state(peer);
 
 	char b64[64] = {0};
@@ -237,33 +239,34 @@ static void chipvpn_device_dashboard_peer(chipvpn_device_dashboard_t *dash, size
 		snprintf(ep, sizeof(ep), "%s", dashboard_label[state]);
 	}
 
-	/* chipvpn_format_bytes returns a static buffer, so copy each result */
 	snprintf(tx, sizeof(tx), "%s", chipvpn_format_bytes(peer->tx));
 	snprintf(rx, sizeof(rx), "%s", chipvpn_format_bytes(peer->rx));
 
-	DASHBOARD_LINE(dash, "│ %zu. %s  %-16s  %-21.21s  %10s  %10s  " DASHBOARD_DIM "%5s │", rank, dashboard_led[state], key, ep, tx, rx, hs);
+	DASHBOARD_LINE("│ %zu. %s  %-16s  %-21.21s  %10s  %10s  " DASHBOARD_DIM "%5s │", rank, dashboard_status[state], key, ep, tx, rx, hs);
 }
 
 static void chipvpn_device_dashboard_render(chipvpn_device_t *device) {
-	chipvpn_device_dashboard_t dash = { .buf = {0}, .len = 0 };
 	uint64_t now  = chipvpn_get_tick();
 	size_t   rank = 0;
 
-	DASHBOARD_LINE(&dash, "╭%s╮", DASHBOARD_RULE);
-	DASHBOARD_LINE(&dash, "│ %-2s    %-16s  %-21s  %10s  %10s  %5s │", "#", "PEER (TOP " DASHBOARD_STR(CHIPVPN_DASHBOARD_TOP_PEERS) ")", "ENDPOINT", "TX", "RX", "HS");
-	DASHBOARD_LINE(&dash, "├%s┤", DASHBOARD_RULE);
+	dashboard_size      = 0;
+	dashboard_buffer[0] = '\0';
+
+	DASHBOARD_LINE("╭%s╮", DASHBOARD_RULE);
+	DASHBOARD_LINE("│ %-2s    %-16s  %-21s  %10s  %10s  %5s │", "#", "PEER (TOP " DASHBOARD_STR(CHIPVPN_DASHBOARD_TOP_PEERS) ")", "ENDPOINT", "TX", "RX", "HS");
+	DASHBOARD_LINE("├%s┤", DASHBOARD_RULE);
 
 	for(chipvpn_list_node_t *p = chipvpn_list_begin(&device->peers); p != chipvpn_list_end(&device->peers) && rank < CHIPVPN_DASHBOARD_TOP_PEERS; p = chipvpn_list_next(p)) {
-		chipvpn_device_dashboard_peer(&dash, ++rank, (chipvpn_peer_t*)p, now);
+		chipvpn_device_dashboard_peer(++rank, (chipvpn_peer_t*)p, now);
 	}
 
 	if(rank == 0) {
-		DASHBOARD_LINE(&dash, "│ %-76s │", "no peers");
+		DASHBOARD_LINE("│ %-76s │", "no peers");
 	}
 
-	DASHBOARD_LINE(&dash, "╰%s╯", DASHBOARD_RULE);
+	DASHBOARD_LINE("╰%s╯", DASHBOARD_RULE);
 
-	chipvpn_log_status("%s", dash.buf);
+	chipvpn_log_status("%s", dashboard_buffer);
 }
 
 void chipvpn_device_service_peer(chipvpn_device_t *device, chipvpn_udp_t *udp) {
