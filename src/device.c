@@ -559,7 +559,7 @@ void chipvpn_device_preselect(chipvpn_device_t *device, fd_set *rdset, fd_set *w
 	if(chipvpn_queue_push_acquire(&device->rx_queue)) FD_SET(device->fd, rdset); else FD_CLR(device->fd, rdset);
 	if(chipvpn_queue_pop_acquire(&device->tx_queue))  FD_SET(device->fd, wdset); else FD_CLR(device->fd, wdset);
 	
-	if(device->fd > *max) *max = device->fd;
+	*max = MAX(*max, device->fd);
 }
 
 void chipvpn_device_postselect(chipvpn_device_t *device, fd_set *rdset, fd_set *wdset) {
