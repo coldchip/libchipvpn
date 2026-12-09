@@ -220,7 +220,8 @@ static void chipvpn_device_dashboard_endpoint(chipvpn_peer_t *peer, char *out, s
 }
 
 static void chipvpn_device_dashboard_peer(size_t rank, chipvpn_peer_t *peer, uint64_t now) {
-	int state = chipvpn_device_dashboard_state(peer);
+	int         state = chipvpn_device_dashboard_state(peer);
+	const char *type  = peer->type == PEER_EPHEMERAL ? "(E)" : "(P)";
 
 	char b64[64] = {0};
 	char key[24];
@@ -230,7 +231,7 @@ static void chipvpn_device_dashboard_peer(size_t rank, chipvpn_peer_t *peer, uin
 	char hs[32] = "-";
 
 	b64_encode(peer->config.static_public, CURVE25519_KEY_SIZE, (uint8_t *)b64);
-	snprintf(key, sizeof(key), "%.8s..%.6s", b64, b64 + 38);
+	snprintf(key, sizeof(key), "%.6s..%.4s %s", b64, b64 + 40, type);
 
 	if(state == DASHBOARD_ONLINE) {
 		chipvpn_device_dashboard_endpoint(peer, ep, sizeof(ep));
