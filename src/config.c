@@ -24,7 +24,7 @@ void chipvpn_config_command(chipvpn_t *vpn, const char *command) {
 
 		char key[128];
 		char value[4096];
-		if(sscanf(line, "%24[^:]:%2048[^\n]", key, value) != 2) {
+		if(sscanf(line, "%24[^:]:%4095[^\n]", key, value) != 2) {
 			LOG_FATAL("failed to parse config entry [%s]", line);
 			return;
 		}
