@@ -13,7 +13,8 @@ extern "C"
 #include <netinet/in.h>
 #include "packet.h"
 
-#define CHIPVPN_IPC_BUFFER_SIZE 4096    /* also the longest line, including '\n' */
+#define CHIPVPN_IPC_BUFFER_SIZE 4096    /* must be a power of 2, also the longest line including '\n' */
+#define CHIPVPN_IPC_BUFFER_MASK (CHIPVPN_IPC_BUFFER_SIZE - 1)
 #define CHIPVPN_IPC_RETRY_MS    3000ULL /* connect timeout and minimum gap between attempts */
 
 typedef enum {
@@ -22,9 +23,11 @@ typedef enum {
 	CHIPVPN_IPC_CONNECTED
 } chipvpn_ipc_state_t;
 
+/* ring buffer: r and w only grow, w - r bytes are queued, (r & MASK) and (w & MASK) index data */
 typedef struct {
 	char   data[CHIPVPN_IPC_BUFFER_SIZE];
-	size_t len;
+	size_t r;
+	size_t w;
 } chipvpn_ipc_buf_t;
 
 typedef struct {

@@ -18,10 +18,46 @@ static bool chipvpn_ipc_io_failed(ssize_t n) {
 	return n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
 }
 
-/* drop the first n bytes of a buffer */
-static void chipvpn_ipc_consume(chipvpn_ipc_buf_t *b, size_t n) {
-	b->len -= n;
-	memmove(b->data, b->data + n, b->len);
+static size_t chipvpn_ipc_buf_used(const chipvpn_ipc_buf_t *b) {
+	return b->w - b->r;
+}
+
+static size_t chipvpn_ipc_buf_free(const chipvpn_ipc_buf_t *b) {
+	return sizeof(b->data) - chipvpn_ipc_buf_used(b);
+}
+
+/* the read and write regions run to the end of data, the rest wraps to the start */
+static char *chipvpn_ipc_buf_read_ptr(chipvpn_ipc_buf_t *b) {
+	return b->data + (b->r & CHIPVPN_IPC_BUFFER_MASK);
+}
+
+static size_t chipvpn_ipc_buf_read_len(const chipvpn_ipc_buf_t *b) {
+	return MIN(chipvpn_ipc_buf_used(b), sizeof(b->data) - (b->r & CHIPVPN_IPC_BUFFER_MASK));
+}
+
+static char *chipvpn_ipc_buf_write_ptr(chipvpn_ipc_buf_t *b) {
+	return b->data + (b->w & CHIPVPN_IPC_BUFFER_MASK);
+}
+
+static size_t chipvpn_ipc_buf_write_len(const chipvpn_ipc_buf_t *b) {
+	return MIN(chipvpn_ipc_buf_free(b), sizeof(b->data) - (b->w & CHIPVPN_IPC_BUFFER_MASK));
+}
+
+/* all or nothing, so a line is never queued in part */
+static bool chipvpn_ipc_buf_push(chipvpn_ipc_buf_t *b, const char *src, size_t len) {
+	if(len > chipvpn_ipc_buf_free(b)) {
+		return false;
+	}
+
+	while(len > 0) {
+		size_t n = MIN(len, chipvpn_ipc_buf_write_len(b));
+		memcpy(chipvpn_ipc_buf_write_ptr(b), src, n);
+		b->w += n;
+		src  += n;
+		len  -= n;
+	}
+
+	return true;
 }
 
 static void chipvpn_ipc_disconnect(chipvpn_ipc_t *ipc) {
@@ -33,10 +69,12 @@ static void chipvpn_ipc_disconnect(chipvpn_ipc_t *ipc) {
 		close(ipc->fd);
 	}
 
-	ipc->fd     = -1;
-	ipc->state  = CHIPVPN_IPC_DISCONNECTED;
-	ipc->tx.len = 0;
-	ipc->rx.len = 0;
+	ipc->fd    = -1;
+	ipc->state = CHIPVPN_IPC_DISCONNECTED;
+	ipc->tx.r  = 0;
+	ipc->tx.w  = 0;
+	ipc->rx.r  = 0;
+	ipc->rx.w  = 0;
 }
 
 static void chipvpn_ipc_connect(chipvpn_ipc_t *ipc) {
@@ -103,45 +141,51 @@ bool chipvpn_ipc_printf(chipvpn_ipc_t *ipc, const char *format, ...) {
 		return false;
 	}
 
-	char  *end   = ipc->tx.data + ipc->tx.len;
-	size_t space = sizeof(ipc->tx.data) - ipc->tx.len;
+	char line[CHIPVPN_IPC_BUFFER_SIZE];
 
 	va_list args;
 	va_start(args, format);
-	int n = vsnprintf(end, space, format, args);
+	int n = vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
 
-	/* the whole line plus '\n' must fit, the '\n' replaces vsnprintf's '\0' */
-	if(n < 0 || (size_t)n >= space) {
+	/* the whole line must fit, the '\n' replaces vsnprintf's '\0' */
+	if(n < 0 || (size_t)n >= sizeof(line)) {
 		return false;
 	}
 
-	end[n] = '\n';
-	ipc->tx.len += (size_t)n + 1;
-	return true;
+	line[n] = '\n';
+	return chipvpn_ipc_buf_push(&ipc->tx, line, (size_t)n + 1);
 }
 
 bool chipvpn_ipc_readline(chipvpn_ipc_t *ipc, char *line, size_t size) {
-	char *eol = memchr(ipc->rx.data, '\n', ipc->rx.len);
-	if(!eol) {
+	size_t used = chipvpn_ipc_buf_used(&ipc->rx);
+	size_t len  = 0;
+
+	/* find the end of the first line */
+	while(len < used && ipc->rx.data[(ipc->rx.r + len) & CHIPVPN_IPC_BUFFER_MASK] != '\n') {
+		len++;
+	}
+
+	if(len == used) {
 		/* a full buffer without '\n' can never become a line */
-		if(ipc->rx.len == sizeof(ipc->rx.data)) {
+		if(used == sizeof(ipc->rx.data)) {
 			chipvpn_ipc_disconnect(ipc);
 		}
 		return false;
 	}
 
 	/* never hand out a truncated line */
-	size_t len = (size_t)(eol - ipc->rx.data);
 	if(len >= size) {
 		chipvpn_ipc_disconnect(ipc);
 		return false;
 	}
 
-	memcpy(line, ipc->rx.data, len);
-	line[len] = '\0';
+	for(size_t i = 0; i < len; i++) {
+		line[i] = ipc->rx.data[(ipc->rx.r + i) & CHIPVPN_IPC_BUFFER_MASK];
+	}
 
-	chipvpn_ipc_consume(&ipc->rx, len + 1);
+	line[len]  = '\0';
+	ipc->rx.r += len + 1;
 	return true;
 }
 
@@ -180,8 +224,8 @@ void chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int
 		/* writable once connect() completes or fails */
 		FD_SET(ipc->fd, wdset);
 	} else {
-		if(ipc->rx.len < sizeof(ipc->rx.data)) FD_SET(ipc->fd, rdset); else FD_CLR(ipc->fd, rdset);
-		if(ipc->tx.len > 0)                    FD_SET(ipc->fd, wdset); else FD_CLR(ipc->fd, wdset);
+		if(chipvpn_ipc_buf_free(&ipc->rx) > 0) FD_SET(ipc->fd, rdset); else FD_CLR(ipc->fd, rdset);
+		if(chipvpn_ipc_buf_used(&ipc->tx) > 0) FD_SET(ipc->fd, wdset); else FD_CLR(ipc->fd, wdset);
 	}
 
 	*max = MAX(*max, ipc->fd);
@@ -194,38 +238,41 @@ void chipvpn_ipc_postselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset) {
 
 	if(ipc->state == CHIPVPN_IPC_CONNECTING) {
 		if(FD_ISSET(ipc->fd, wdset)) {
-			int       err = 0;
-			socklen_t len = sizeof(err);
-			if(getsockopt(ipc->fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {
+			int       err    = 0;
+			socklen_t errlen = sizeof(err);
+			if(getsockopt(ipc->fd, SOL_SOCKET, SO_ERROR, &err, &errlen) == 0 && err == 0) {
+				ipc->state = CHIPVPN_IPC_CONNECTED;
+				LOG_INFO("ipc connected\n");
+			} else {
 				chipvpn_ipc_disconnect(ipc);
-				return;
 			}
-
-			ipc->state = CHIPVPN_IPC_CONNECTED;
-			LOG_INFO("ipc connected\n");
 		}
 		return;
 	}
 
-	/* skip a full buffer, a 0-byte recv() would look like EOF */
-	if(FD_ISSET(ipc->fd, rdset) && ipc->rx.len < sizeof(ipc->rx.data)) {
-		ssize_t r = recv(ipc->fd, ipc->rx.data + ipc->rx.len, sizeof(ipc->rx.data) - ipc->rx.len, 0);
-		if(r == 0 || chipvpn_ipc_io_failed(r)) {
-			chipvpn_ipc_disconnect(ipc);
-			return;
-		}
-
-		if(r > 0) {
-			ipc->rx.len += (size_t)r;
+	if(FD_ISSET(ipc->fd, rdset)) {
+		size_t len = chipvpn_ipc_buf_write_len(&ipc->rx);
+		if(len > 0) {
+			ssize_t r = recv(ipc->fd, chipvpn_ipc_buf_write_ptr(&ipc->rx), len, 0);
+			if(r > 0) {
+				ipc->rx.w += (size_t)r;
+			} else if(r == 0 || chipvpn_ipc_io_failed(r)) {
+				chipvpn_ipc_disconnect(ipc);
+				return;
+			}
 		}
 	}
 
 	if(FD_ISSET(ipc->fd, wdset)) {
-		ssize_t w = send(ipc->fd, ipc->tx.data, ipc->tx.len, MSG_NOSIGNAL);
-		if(chipvpn_ipc_io_failed(w)) {
-			chipvpn_ipc_disconnect(ipc);
-		} else if(w > 0) {
-			chipvpn_ipc_consume(&ipc->tx, (size_t)w);
+		size_t len = chipvpn_ipc_buf_read_len(&ipc->tx);
+		if(len > 0) {
+			ssize_t w = send(ipc->fd, chipvpn_ipc_buf_read_ptr(&ipc->tx), len, MSG_NOSIGNAL);
+			if(w > 0) {
+				ipc->tx.r += (size_t)w;
+			} else if(chipvpn_ipc_io_failed(w)) {
+				chipvpn_ipc_disconnect(ipc);
+				return;
+			}
 		}
 	}
 }
