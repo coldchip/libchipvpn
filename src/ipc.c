@@ -190,8 +190,8 @@ bool chipvpn_ipc_readline(chipvpn_ipc_t *ipc, char *line, size_t size) {
 bool chipvpn_ipc_send_auth(chipvpn_ipc_t *ipc, const uint8_t *static_public, chipvpn_address_t *address, chipvpn_packet_auth_t *packet) {
 	chipvpn_auth_replay_t replay = { .address = *address, .packet = *packet };
 
-	char static_public_b64[64];
-	char replay_b64[512];
+	char static_public_b64[64] = {0};
+	char replay_b64[512]       = {0};
 
 	b64_encode(static_public, CURVE25519_KEY_SIZE, (uint8_t *)static_public_b64);
 	b64_encode((const uint8_t *)&replay, sizeof(replay), (uint8_t *)replay_b64);
@@ -200,6 +200,10 @@ bool chipvpn_ipc_send_auth(chipvpn_ipc_t *ipc, const uint8_t *static_public, chi
 }
 
 void chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int *max) {
+	if(ipc->addr.type != CHIPVPN_ADDRESS_IPV4 || ipc->addr.port == 0) {
+		return;
+	}
+
 	bool expired = GTEQ(chipvpn_get_tick(), ipc->timer);
 
 	if(ipc->state == CHIPVPN_IPC_CONNECTING && expired) {
@@ -216,6 +220,7 @@ void chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int
 
 	if(ipc->state == CHIPVPN_IPC_CONNECTING) {
 		/* writable once connect() completes or fails */
+		FD_CLR(ipc->fd, rdset);
 		FD_SET(ipc->fd, wdset);
 	} else {
 		if(chipvpn_ipc_buf_free(&ipc->rx) > 0) FD_SET(ipc->fd, rdset); else FD_CLR(ipc->fd, rdset);
@@ -273,4 +278,8 @@ void chipvpn_ipc_postselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset) {
 
 void chipvpn_ipc_cleanup(chipvpn_ipc_t *ipc) {
 	chipvpn_ipc_disconnect(ipc);
+	chipvpn_secure_zero(ipc, sizeof(*ipc));
+
+	/* zeroing makes fd = 0, setting to -1 to make sure */
+	ipc->fd = -1;
 }
