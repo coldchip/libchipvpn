@@ -6,16 +6,37 @@ extern "C"
 {
 #endif
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <sys/select.h>
+#include <netinet/in.h>
 #include "packet.h"
-#include "queue.h"
+
+#define CHIPVPN_IPC_BUFFER_SIZE  1024 /* must be a power of 2 */
+#define CHIPVPN_IPC_BUFFER_MASK  (CHIPVPN_IPC_BUFFER_SIZE - 1)
+#define CHIPVPN_IPC_RECONNECT_MS 3000ULL
+#define CHIPVPN_IPC_TIMEOUT_MS   5000ULL
+
+typedef enum {
+	CHIPVPN_IPC_DISCONNECTED = 0,
+	CHIPVPN_IPC_CONNECTING,
+	CHIPVPN_IPC_CONNECTED
+} chipvpn_ipc_state_t;
 
 typedef struct {
-	int fd;
-	chipvpn_queue_t tx_queue;
-	chipvpn_queue_t rx_queue;
+	char   data[CHIPVPN_IPC_BUFFER_SIZE];
+	size_t r;
+	size_t w;
+} chipvpn_ipc_buf_t;
+
+typedef struct {
+	int                 fd;
+	chipvpn_ipc_state_t state;
+	struct sockaddr_in  addr;
+	uint64_t            timer;
+	chipvpn_ipc_buf_t   tx;
+	chipvpn_ipc_buf_t   rx;
 } chipvpn_ipc_t;
 
 typedef struct __attribute__((__packed__)) {
@@ -24,14 +45,16 @@ typedef struct __attribute__((__packed__)) {
 	uint8_t               mac[16];
 } chipvpn_auth_replay_t;
 
-bool                    chipvpn_ipc_init(chipvpn_ipc_t *ipc, int fd);
-bool                    chipvpn_ipc_printf(chipvpn_ipc_t *ipc, const char* format, ...);
+bool chipvpn_ipc_init(chipvpn_ipc_t *ipc, const char *addr);
+__attribute__((format(printf, 2, 3)))
+bool chipvpn_ipc_printf(chipvpn_ipc_t *ipc, const char *format, ...);
+bool chipvpn_ipc_readline(chipvpn_ipc_t *ipc, char *buffer, size_t size);
 
-bool                    chipvpn_ipc_send_auth(chipvpn_ipc_t *ipc, const uint8_t *static_public, chipvpn_address_t *address, chipvpn_packet_auth_t *packet);
-void                    chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int *max);
-void                    chipvpn_ipc_postselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset);
+bool chipvpn_ipc_send_auth(chipvpn_ipc_t *ipc, const uint8_t *static_public, chipvpn_address_t *address, chipvpn_packet_auth_t *packet);
+void chipvpn_ipc_preselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset, int *max);
+void chipvpn_ipc_postselect(chipvpn_ipc_t *ipc, fd_set *rdset, fd_set *wdset);
 
-void                    chipvpn_ipc_cleanup(chipvpn_ipc_t *ipc);
+void chipvpn_ipc_cleanup(chipvpn_ipc_t *ipc);
 
 #ifdef __cplusplus
 }

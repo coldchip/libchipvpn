@@ -16,7 +16,7 @@
 #include "cookie.h"
 #include "queue.h"
 
-bool chipvpn_init(chipvpn_t *vpn, int ipc_fd) {
+bool chipvpn_init(chipvpn_t *vpn) {
 	/* update cached time */
 	chipvpn_update_tick();
 	/* init vpn device */
@@ -32,7 +32,7 @@ bool chipvpn_init(chipvpn_t *vpn, int ipc_fd) {
 	}
 
 	/* init control socket */
-	if(!chipvpn_ipc_init(&vpn->ipc, ipc_fd)) {
+	if(!chipvpn_ipc_init(&vpn->ipc, "tcp://192.168.10.135:8089")) {
 		LOG_ERR("failed to initialize chipvpn ipc socket\n");
 		return false;
 	}
@@ -74,15 +74,10 @@ void chipvpn_isset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset) {
 
 /* ipc */
 static void chipvpn_service_ipc(chipvpn_t *vpn) {
-	while(chipvpn_queue_pop_acquire(&vpn->ipc.rx_queue) && chipvpn_queue_push_acquire(&vpn->ipc.tx_queue)) {
-		uint8_t buffer[QUEUE_ENTRY_SIZE];
-
-		size_t x = chipvpn_queue_pop(&vpn->ipc.rx_queue, buffer, sizeof(buffer) - 1, NULL);
-		buffer[x] = '\0';
-
-		chipvpn_config_command(vpn, (char*)buffer);
-
-		chipvpn_queue_push(&vpn->ipc.tx_queue, "OK\n", 3, NULL);
+	char buffer[1024];
+	while(chipvpn_ipc_readline(&vpn->ipc, buffer, sizeof(buffer))) {
+		chipvpn_config_command(vpn, buffer);
+		chipvpn_ipc_printf(&vpn->ipc, "OK");
 	}
 }
 
