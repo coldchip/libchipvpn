@@ -33,7 +33,7 @@ typedef struct {
 typedef struct {
 	int                 fd;
 	chipvpn_ipc_state_t state;
-	struct sockaddr_in  addr;  /* sin_family == 0: no controller configured */
+	struct sockaddr_in  addr;  /* sin_family == 0: no endpoint configured */
 	uint64_t            timer; /* connect deadline, also the earliest next attempt */
 	chipvpn_ipc_buf_t   tx;
 	chipvpn_ipc_buf_t   rx;
@@ -45,7 +45,7 @@ typedef struct __attribute__((__packed__)) {
 	uint8_t               mac[16];
 } chipvpn_auth_replay_t;
 
-bool chipvpn_ipc_init(chipvpn_ipc_t *ipc, const char *addr);
+bool chipvpn_ipc_init(chipvpn_ipc_t *ipc, const chipvpn_address_t *addr);
 __attribute__((format(printf, 2, 3)))
 bool chipvpn_ipc_printf(chipvpn_ipc_t *ipc, const char *format, ...);
 bool chipvpn_ipc_readline(chipvpn_ipc_t *ipc, char *line, size_t size);

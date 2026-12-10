@@ -16,7 +16,7 @@
 #include "cookie.h"
 #include "queue.h"
 
-bool chipvpn_init(chipvpn_t *vpn, const char *controller) {
+bool chipvpn_init(chipvpn_t *vpn, const chipvpn_address_t *endpoint) {
 	/* update cached time */
 	chipvpn_update_tick();
 	/* init vpn device */
@@ -31,8 +31,8 @@ bool chipvpn_init(chipvpn_t *vpn, const char *controller) {
 		return false;
 	}
 
-	/* init control socket, controller may be NULL */
-	if(!chipvpn_ipc_init(&vpn->ipc, controller)) {
+	/* init control socket, endpoint may be NULL */
+	if(!chipvpn_ipc_init(&vpn->ipc, endpoint)) {
 		LOG_ERR("failed to initialize chipvpn ipc socket\n");
 		return false;
 	}

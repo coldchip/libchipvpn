@@ -77,9 +77,10 @@ static int ipc_connect_controller(chipvpn_ipc_t *ipc) {
 	TEST_ASSERT(listen(lfd, 1) == 0);
 	TEST_ASSERT(getsockname(lfd, (struct sockaddr *)&sa, &len) == 0);
 
-	char addr[64];
-	snprintf(addr, sizeof(addr), "tcp://127.0.0.1:%u", ntohs(sa.sin_port));
-	TEST_ASSERT(chipvpn_ipc_init(ipc, addr));
+	chipvpn_address_t endpoint = {0};
+	TEST_ASSERT(chipvpn_address_set_ip(&endpoint, "127.0.0.1"));
+	endpoint.port = ntohs(sa.sin_port);
+	TEST_ASSERT(chipvpn_ipc_init(ipc, &endpoint));
 	for(int i = 0; i < 20 && ipc->state != CHIPVPN_IPC_CONNECTED; i++) {
 		ipc_pump(ipc);
 	}

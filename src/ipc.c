@@ -110,29 +110,23 @@ static void chipvpn_ipc_connect(chipvpn_ipc_t *ipc) {
 	ipc->state = CHIPVPN_IPC_CONNECTING;
 }
 
-bool chipvpn_ipc_init(chipvpn_ipc_t *ipc, const char *addr) {
+bool chipvpn_ipc_init(chipvpn_ipc_t *ipc, const chipvpn_address_t *addr) {
 	memset(ipc, 0, sizeof(*ipc));
 	ipc->fd = -1;
 
-	/* no controller, ipc stays idle */
+	/* no endpoint, ipc stays idle and never connects */
 	if(!addr) {
 		return true;
 	}
 
-	/* tcp://a.b.c.d:port with nothing after the port */
-	char ip[INET_ADDRSTRLEN];
-	int  port, end = 0;
-	if(
-		sscanf(addr, "tcp://%15[^:]:%5d%n", ip, &port, &end) != 2 || addr[end] != '\0' ||
-		port <= 0 || port > 65535 ||
-		inet_pton(AF_INET, ip, &ipc->addr.sin_addr) != 1
-	) {
-		LOG_ERR("ipc: invalid address %s\n", addr);
+	if(addr->type != CHIPVPN_ADDRESS_IPV4 || addr->port == 0) {
+		LOG_ERR("ipc: endpoint must be an ipv4 address and port\n");
 		return false;
 	}
 
-	ipc->addr.sin_family = AF_INET;
-	ipc->addr.sin_port   = htons((uint16_t)port);
+	ipc->addr.sin_family      = AF_INET;
+	ipc->addr.sin_addr.s_addr = addr->ipv4;
+	ipc->addr.sin_port        = htons(addr->port);
 	return true;
 }
 
