@@ -22,7 +22,7 @@ typedef struct {
 	chipvpn_ipc_t        ipc;
 } chipvpn_t;
 
-bool           chipvpn_init(chipvpn_t *vpn);
+bool           chipvpn_init(chipvpn_t *vpn, const chipvpn_address_t *endpoint);
 void           chipvpn_poll(chipvpn_t *vpn, uint64_t timeout);
 void           chipvpn_fdset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset, int *max);
 void           chipvpn_isset(chipvpn_t *vpn, fd_set *rdset, fd_set *wdset);

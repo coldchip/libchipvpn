@@ -16,7 +16,7 @@
 #include "cookie.h"
 #include "queue.h"
 
-bool chipvpn_init(chipvpn_t *vpn) {
+bool chipvpn_init(chipvpn_t *vpn, const chipvpn_address_t *endpoint) {
 	/* update cached time */
 	chipvpn_update_tick();
 	/* init vpn device */
@@ -32,7 +32,7 @@ bool chipvpn_init(chipvpn_t *vpn) {
 	}
 
 	/* init control socket */
-	if(!chipvpn_ipc_init(&vpn->ipc, "tcp://192.168.10.135:8089")) {
+	if(!chipvpn_ipc_init(&vpn->ipc, endpoint)) {
 		LOG_ERR("failed to initialize chipvpn ipc socket\n");
 		return false;
 	}
