@@ -10,9 +10,9 @@ extern "C"
 #include <stdint.h>
 #include <stdbool.h>
 #include <sys/select.h>
-#include <netinet/in.h>
 #include "packet.h"
 
+/* must be a power of 2 */
 #define CHIPVPN_IPC_BUFFER_SIZE 4096
 #define CHIPVPN_IPC_BUFFER_MASK (CHIPVPN_IPC_BUFFER_SIZE - 1)
 #define CHIPVPN_IPC_RETRY_MS    3000ULL
@@ -34,7 +34,7 @@ typedef struct {
 	int                 fd;
 	uint64_t            timer; /* connect deadline(the earliest next attempt) */
 	chipvpn_ipc_state_t state;
-	chipvpn_address_t   addr;  /* sin_family == 0 means no endpoint configured */
+	chipvpn_address_t   addr;  /* .type == CHIPVPN_ADDRESS_NONE means no endpoint configured */
 	chipvpn_ipc_buf_t   tx;
 	chipvpn_ipc_buf_t   rx;
 } chipvpn_ipc_t;

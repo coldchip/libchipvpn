@@ -19,7 +19,6 @@
 /* Initialize a user-space chipvpn_t without requiring root or /dev/net/tun */
 typedef struct {
 	chipvpn_t vpn;
-	int       ipc_peer_fd;
 } userspace_node_t;
 
 static void node_init(userspace_node_t *n) {
@@ -36,10 +35,7 @@ static void node_init(userspace_node_t *n) {
 
 	TEST_ASSERT(chipvpn_udp_init(&n->vpn.udp));
 
-	int sv[2];
-	TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-	TEST_ASSERT(chipvpn_ipc_init(&n->vpn.ipc, sv[0]));
-	n->ipc_peer_fd = sv[1];
+	TEST_ASSERT(chipvpn_ipc_init(&n->vpn.ipc, NULL));
 }
 
 static void node_cleanup(userspace_node_t *n) {
@@ -56,7 +52,48 @@ static void node_cleanup(userspace_node_t *n) {
 
 	chipvpn_udp_cleanup(&n->vpn.udp);
 	chipvpn_ipc_cleanup(&n->vpn.ipc);
-	close(n->ipc_peer_fd);
+}
+
+/* One select() round over the ipc socket only */
+static void ipc_pump(chipvpn_ipc_t *ipc) {
+	fd_set rd, wd;
+	FD_ZERO(&rd);
+	FD_ZERO(&wd);
+	int maxfd = 0;
+	chipvpn_ipc_preselect(ipc, &rd, &wd, &maxfd);
+	struct timeval tv = {.tv_sec = 0, .tv_usec = 50000};
+	if(select(maxfd + 1, &rd, &wd, NULL, &tv) > 0) {
+		chipvpn_ipc_postselect(ipc, &rd, &wd);
+	}
+}
+
+/* Connect ipc to a loopback fake controller, returns the controller's end of the connection */
+static int ipc_connect_controller(chipvpn_ipc_t *ipc) {
+	struct sockaddr_in sa = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+	socklen_t len = sizeof(sa);
+	int lfd = socket(AF_INET, SOCK_STREAM, 0);
+	TEST_ASSERT(lfd >= 0);
+	TEST_ASSERT(bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+	TEST_ASSERT(listen(lfd, 1) == 0);
+	TEST_ASSERT(getsockname(lfd, (struct sockaddr *)&sa, &len) == 0);
+
+	chipvpn_address_t endpoint = {0};
+	TEST_ASSERT(chipvpn_address_set_ip(&endpoint, "127.0.0.1"));
+	endpoint.port = ntohs(sa.sin_port);
+	TEST_ASSERT(chipvpn_ipc_init(ipc, &endpoint));
+	for(int i = 0; i < 20 && ipc->state != CHIPVPN_IPC_CONNECTED; i++) {
+		ipc_pump(ipc);
+	}
+	TEST_ASSERT(ipc->state == CHIPVPN_IPC_CONNECTED);
+
+	int ctl = accept(lfd, NULL, NULL);
+	TEST_ASSERT(ctl >= 0);
+	close(lfd);
+
+	/* never hang the test on a missing reply */
+	struct timeval tv = {.tv_sec = 1};
+	setsockopt(ctl, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	return ctl;
 }
 
 /* Move queued UDP datagrams from sender->udp.tx_queue to receiver->udp.rx_queue */
@@ -421,15 +458,18 @@ static void test_dynamic_ipc_auth_and_replay(void) {
 	chipvpn_address_set_ip(&c_addr, "127.0.0.1"); c_addr.port = 43000;
 	chipvpn_address_set_ip(&s_addr, "127.0.0.1"); s_addr.port = 51820;
 
+	int ctl = ipc_connect_controller(&server.vpn.ipc);
+
 	/* Unknown client sends AUTH -> server emits AUTH <pubkey> <replay> on IPC */
 	chipvpn_peer_t *p_on_c = (chipvpn_peer_t *)chipvpn_list_front(&client.vpn.device.peers);
 	TEST_ASSERT(chipvpn_peer_send_auth(p_on_c, &client.vpn.device, &client.vpn.udp, &s_addr));
 	shuttle_udp(&client, &server, &c_addr);
 	chipvpn_service(&server.vpn);
 
+	ipc_pump(&server.vpn.ipc);
+
 	char ipc_msg[1024] = {0};
-	size_t ipc_len = chipvpn_queue_pop(&server.vpn.ipc.tx_queue, ipc_msg, sizeof(ipc_msg) - 1, NULL);
-	TEST_ASSERT(ipc_len > 0);
+	TEST_ASSERT(read(ctl, ipc_msg, sizeof(ipc_msg) - 1) > 0);
 
 	char got_pub[128] = {0}, got_replay[512] = {0};
 	TEST_ASSERT(sscanf(ipc_msg, "AUTH %127s %511s", got_pub, got_replay) == 2);
@@ -447,7 +487,8 @@ static void test_dynamic_ipc_auth_and_replay(void) {
 		"auth:%s\n",
 		got_pub, got_replay
 	);
-	chipvpn_queue_push(&server.vpn.ipc.rx_queue, reply_cmd, strlen(reply_cmd), NULL);
+	TEST_ASSERT(write(ctl, reply_cmd, strlen(reply_cmd)) == (ssize_t)strlen(reply_cmd));
+	ipc_pump(&server.vpn.ipc);
 
 	/* Service processes IPC config, replays AUTH into udp.rx_queue, and sends AUTH_REPLY */
 	chipvpn_service(&server.vpn);
@@ -457,6 +498,13 @@ static void test_dynamic_ipc_auth_and_replay(void) {
 	chipvpn_service(&client.vpn);
 	TEST_ASSERT(SESSION_ACTIVE(&p_on_c->keyring.curr));
 
+	/* one OK per command line, 7 lines were sent */
+	ipc_pump(&server.vpn.ipc);
+	char ok[64] = {0};
+	TEST_ASSERT(read(ctl, ok, sizeof(ok) - 1) > 0);
+	TEST_ASSERT(strcmp(ok, "OK\nOK\nOK\nOK\nOK\nOK\nOK\n") == 0);
+
+	close(ctl);
 	node_cleanup(&client);
 	node_cleanup(&server);
 }
@@ -511,29 +559,27 @@ static void test_real_udp_and_ipc_sockets(void) {
 	chipvpn_udp_cleanup(&u1);
 	chipvpn_udp_cleanup(&u2);
 
-	/* IPC Unix stream socketpair roundtrip */
-	int sv[2];
-	TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-	chipvpn_ipc_t ipc = {0};
-	TEST_ASSERT(chipvpn_ipc_init(&ipc, sv[0]));
-	TEST_ASSERT(chipvpn_ipc_printf(&ipc, "HELLO %d", 42));
+	/* IPC loopback TCP roundtrip, both directions */
+	chipvpn_ipc_t ipc;
+	int ctl = ipc_connect_controller(&ipc);
 
-	fd_set rd, wd;
-	FD_ZERO(&rd);
-	FD_ZERO(&wd);
-	int maxfd = 0;
-	chipvpn_ipc_preselect(&ipc, &rd, &wd, &maxfd);
-	struct timeval tv = {.tv_sec = 0, .tv_usec = 50000};
-	TEST_ASSERT(select(maxfd + 1, &rd, &wd, NULL, &tv) > 0);
-	chipvpn_ipc_postselect(&ipc, &rd, &wd);
+	TEST_ASSERT(chipvpn_ipc_printf(&ipc, "HELLO %d", 42));
+	ipc_pump(&ipc);
 
 	char peer_read[64] = {0};
-	TEST_ASSERT(read(sv[1], peer_read, sizeof(peer_read) - 1) > 0);
-	TEST_ASSERT(strncmp(peer_read, "HELLO 42\n", 9) == 0);
+	TEST_ASSERT(read(ctl, peer_read, sizeof(peer_read) - 1) > 0);
+	TEST_ASSERT(strcmp(peer_read, "HELLO 42\n") == 0);
+
+	TEST_ASSERT(write(ctl, "PING 1\nPI", 9) == 9);
+	ipc_pump(&ipc);
+
+	char line[CHIPVPN_IPC_BUFFER_SIZE];
+	TEST_ASSERT(chipvpn_ipc_readline(&ipc, line, sizeof(line)));
+	TEST_ASSERT(strcmp(line, "PING 1") == 0);
+	TEST_ASSERT(!chipvpn_ipc_readline(&ipc, line, sizeof(line)));
 
 	chipvpn_ipc_cleanup(&ipc);
-	close(sv[0]);
-	close(sv[1]);
+	close(ctl);
 }
 
 int main(void) {
